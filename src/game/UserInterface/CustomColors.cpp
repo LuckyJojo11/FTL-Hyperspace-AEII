@@ -474,7 +474,7 @@ HOOK_METHOD(EventsParser, ProcessChoice, (EventTemplate *event, rapidxml::xml_no
     const RestoreXmlValue restore{value, value->value(), value->value_size()};
     value->value(marked.data(), marked.size());
     super(event, node, eventName);
-    value->value(original, originalSize);
+    //value->value(original, originalSize);
 }
 
 bool g_startRenderColorChoices = false;
