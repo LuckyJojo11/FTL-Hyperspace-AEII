@@ -1,9 +1,9 @@
 name: 'Build Linux & Windows'
 on:
   push:
-    branches: [master]
+    branches: [master, aeii]
   pull_request:
-    branches: [master]
+    branches: [master, aeii]
   workflow_dispatch:
     # Allow manual triggering of the workflow
 
