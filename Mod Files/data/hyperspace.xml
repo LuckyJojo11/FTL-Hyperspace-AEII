@@ -3291,6 +3291,21 @@ Event example that uses custom colors
 	<syncResourceBoxColor>false</syncResourceBoxColor>
 </customChoiceColors>
 
+<!-- Event choice types. Copy this example out of the comment to enable it.
+     Use <choice type="3"> to select a type. Existing requirements still apply.
+     Types 0, 1 and 2 have fixed availability. Defining one overrides its legacy color.
+     See wiki/AEII-Choice-Types.md for the full syntax and test event.
+
+<choiceTypes>
+	<type color="#FFFFFF" valid="true">0</type>
+	<type color="#969696" valid="false">1</type>
+	<type color="#00C3FF" valid="true">2</type>
+	<type color="#FF5555" valid="true">3</type>
+	<type color="#55CC77" valid="true">4</type>
+	<type color="#AA3333" valid="false">5</type>
+</choiceTypes>
+-->
+
 <!--Custom Text Style
 You can apply custom text style in the particular part of a text.
 
