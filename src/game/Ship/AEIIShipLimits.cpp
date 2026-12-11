@@ -34,7 +34,7 @@ namespace
         return it == limits.end() ? fallback : it->second;
     }
 
-    int SystemId(const std::string &key)
+    int ResolveAEIISystemId(const std::string &key)
     {
         if (key.compare(0, systemPrefix.size(), systemPrefix) != 0) return SYS_INVALID;
         const std::string name = key.substr(systemPrefix.size());
@@ -91,7 +91,7 @@ namespace
         if (!ship || (!restoring && loadingGame)) return "No active player ship.";
         if (value < 0) return "Limit cannot be negative.";
         if (value > SHRT_MAX) return "Limit exceeds the supported range.";
-        const int id = SystemId(key);
+        const int id = ResolveAEIISystemId(key);
         if (id != SYS_INVALID)
         {
             const auto &prior = SM_EX(ship)->aeiiOriginalLevels;
@@ -278,7 +278,7 @@ int AEIIShipLimits::Get(const std::string &key)
     if (key == "reactor") return AEIILimits::Reactor(ship);
     if (key == "crewPerPage") return AEIILimits::CrewPerPage(ship);
     if (key == "hull") return ship->ship.hullIntegrity.second;
-    const int id = SystemId(key);
+    const int id = ResolveAEIISystemId(key);
     return id == SYS_INVALID ? -1 : Effective(ship, SystemKey(id), SystemDefault(ship, id));
 }
 
