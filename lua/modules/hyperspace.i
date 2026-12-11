@@ -14,6 +14,7 @@
 #include "CustomScoreKeeper.h"
 #include "CustomShipGenerator.h"
 #include "CustomShipSelect.h"
+#include "AEIIShipLimits.h"
 #include "CrewMember_Extend.h"
 #include "Projectile_Extend.h"
 #include "ShipManager_Extend.h"
@@ -2996,6 +2997,14 @@ We can expose them once the root cause is identified and the crash is fixed.
 %rename("%s") CustomShipDefinition::shipIcons;
 %rename("%s") CustomShipDefinition::forceAutomated;
 %rename("%s") CustomShipDefinition::crewLimit;
+%immutable CustomShipDefinition::crewPerPage;
+%rename("%s") CustomShipDefinition::crewPerPage;
+%rename("%s") AEIIShipLimits;
+%nodefaultctor AEIIShipLimits;
+%rename("%s") AEIIShipLimits::Get;
+%rename("%s") AEIIShipLimits::Set;
+%rename("%s") AEIIShipLimits::Add;
+%rename("%s") AEIIShipLimits::RandomCrew;
 %rename("%s") CustomShipDefinition::systemLimit;
 %rename("%s") CustomShipDefinition::subsystemLimit;
 %rename("%s") CustomShipDefinition::reactorPrices;
@@ -4707,6 +4716,7 @@ We can expose them once the root cause is identified and the crash is fixed.
 %include "CustomScoreKeeper.h"
 %include "CustomShipGenerator.h"
 %include "CustomShipSelect.h"
+%include "AEIIShipLimits.h"
 %include "CustomShips.h"
 %include "CrewMember_Extend.h"
 %include "Projectile_Extend.h"

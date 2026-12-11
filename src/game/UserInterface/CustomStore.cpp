@@ -1,4 +1,5 @@
 #include "CustomStore.h"
+#include "AEIIShipLimits.h"
 #include "CustomEvents.h"
 #include "CustomOptions.h"
 #include "CustomShipSelect.h"
@@ -2003,7 +2004,8 @@ HOOK_METHOD(SystemStoreBox, Activate, () -> void)
     bool isSubsystem = ShipSystem::IsSubsystem(itemId);
 
     auto custom = CustomShipSelect::GetInstance();
-    int sysLimit = isSubsystem ? custom->GetDefinition(shopper->myBlueprint.blueprintName).subsystemLimit : custom->GetDefinition(shopper->myBlueprint.blueprintName).systemLimit;
+    int sysLimit = isSubsystem ? custom->GetDefinition(shopper->myBlueprint.blueprintName).subsystemLimit : AEIILimits::Systems(shopper);
+    if (!isSubsystem && AEIILimits::HasOverride(shopper, "systems") && !shopper->CanFitSystem(itemId)) return;
     if (isSubsystem && sysLimit >= 4 && !CustomUserSystems::AnyCustomSubSystems()) return super(); //Preserve vanilla behavior for subsystems if no custom ones are registered and limit allows all subsystems
     int sysCount = 0;
 

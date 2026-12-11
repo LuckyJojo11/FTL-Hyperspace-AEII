@@ -702,6 +702,8 @@ struct CrewDefinition
     bool hackDoors = false;
     float powerRechargeMultiplier = 1.f;
     float crewSlots = 1.f;
+    bool droneRace = false;
+    int randomRecruit = -1; // Inherit recruitability from the blueprint unless explicitly configured.
     bool noSlot = false;
     bool noClone = false;
     bool noAI = false;
@@ -782,6 +784,7 @@ public:
     }
 
     float crewCapacityUsed = 0.f;
+    float RefreshCapacity();
 
 private:
     static CustomCrewManager instance;

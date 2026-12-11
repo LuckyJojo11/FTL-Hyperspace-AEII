@@ -1752,6 +1752,16 @@ bool CustomEventsParser::ParseCustomEvent(rapidxml::xml_node<char> *node, Custom
             removeSys.second = ShipSystem::NameToSystemId(child->value());
             customEvent->removeSystems.push_back(removeSys);
         }
+        if (nodeName == "shipLimit")
+        {
+            AEIILimitChange change;
+            if (change.Parse(child))
+            {
+                isDefault = false;
+                customEvent->shipLimitChanges.push_back(change);
+            }
+            else hs_log_file("[AEII] Invalid shipLimit event action.\n");
+        }
         if (nodeName == "variable" || nodeName == "metaVariable" || nodeName == "tempVariable")
         {
             isDefault = false;
@@ -5621,6 +5631,10 @@ HOOK_METHOD(WorldManager, ModifyResources, (LocationEvent *event) -> LocationEve
 
         }
 
+        if (!loadingGame)
+        {
+            for (const auto &change : customEvent->shipLimitChanges) change.Apply();
+        }
         if (!customEvent->variables.empty())
         {
             VariableModifier::ApplyVariables(customEvent->variables, playerShip->shipManager);
@@ -6193,6 +6207,7 @@ HOOK_METHOD(StarMap, LoadGame, (int fh) -> Location*)
     {
         std::string varName = FileHelper::readString(fh);
         int varValue = FileHelper::readInteger(fh);
+        if (AEIILimits::ReadVariable(varName, varValue)) continue;
         if (varValue != 0)
         {
             playerVariables[varName] = varValue;
@@ -6294,7 +6309,14 @@ HOOK_METHOD(StarMap, SaveGame, (int file) -> void)
     EventButtonManager::instance->Save(file);
 
     // playerVariables
-    FileHelper::writeInt(file, playerVariables.size());
+    // Keep the existing length-prefixed variable block and its legacy reader.
+    const auto &limits = AEIILimits::SaveValues(G_->GetShipManager(0));
+    FileHelper::writeInt(file, playerVariables.size() + limits.size());
+    for (const auto &entry : limits)
+    {
+        FileHelper::writeString(file, AEIILimits::savePrefix + entry.first);
+        FileHelper::writeInt(file, entry.second);
+    }
     for (auto& i : playerVariables)
     {
         FileHelper::writeString(file, i.first);

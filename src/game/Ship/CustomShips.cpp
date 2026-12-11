@@ -2,6 +2,7 @@
 #include "CustomOptions.h"
 #include "CustomShips.h"
 #include "CustomShipSelect.h"
+#include "AEIIShipLimits.h"
 #include "EnemyShipIcons.h"
 
 #include <boost/lexical_cast.hpp>
@@ -189,6 +190,7 @@ HOOK_METHOD(ShipManager, AddSystem, (int systemId) -> int)
     }
 
     auto ret = super(systemId);
+    if (iShipId == 0) AEIILimits::ApplySystem(this, systemId);
 
     // Fixes shield systems being created with damage when >10 bars
     if (systemId == SYS_SHIELDS && shieldSystem)
@@ -213,6 +215,7 @@ HOOK_METHOD(ShipManager, AddSystem, (int systemId) -> int)
 HOOK_METHOD_PRIORITY(ShipManager, OnInit, 100, (ShipBlueprint *bp, int shipLevel) -> int)
 {
     LOG_HOOK("HOOK_METHOD_PRIORITY -> ShipManager::OnInit -> Begin (CustomShips.cpp)\n")
+    AEIILimits::Reset(this);
     int ret = super(bp, shipLevel);
 
     SM_EX(this)->Initialize();
@@ -252,6 +255,7 @@ HOOK_METHOD(ShipManager, Restart, () -> void)
 {
     LOG_HOOK("HOOK_METHOD -> ShipManager::Restart -> Begin (CustomShips.cpp)\n")
     int oldDroneCount = myBlueprint.droneCount;
+    AEIILimits::Reset(this);
     if(iShipId == 0) myBlueprint.droneCount = INT_MAX;
     super();
     if(iShipId == 0) myBlueprint.droneCount = oldDroneCount;
@@ -266,9 +270,9 @@ static CrewBlueprint *storeCrewBlue = nullptr;
 
 bool ShipManager::CanFitCrew(const std::string& crewName)
 {
-    auto custom = CustomShipSelect::GetInstance();
     float crewCount = G_->GetCrewFactory()->GetCrewCapacityUsed();
-    int crewLimit = custom->GetDefinition(myBlueprint.blueprintName).crewLimit;
+    int crewLimit = AEIILimits::Crew(this);
+    if (AEIILimits::HasOverride(this, "crew") && crewCount >= crewLimit) return false;
     CrewDefinition *crewDef = CustomCrewManager::GetInstance()->GetDefinition(crewName);
     if (crewDef)
     {
@@ -289,9 +293,8 @@ HOOK_METHOD_PRIORITY(ShipManager, IsCrewFull, 9999, () -> bool)
     LOG_HOOK("HOOK_METHOD_PRIORITY -> ShipManager::IsCrewFull -> Begin (CustomShips.cpp)\n")
     if (iShipId == 1) return false; // no limit for enemy
 
-    auto custom = CustomShipSelect::GetInstance();
     float crewCount = G_->GetCrewFactory()->GetCrewCapacityUsed();
-    int crewLimit = custom->GetDefinition(myBlueprint.blueprintName).crewLimit;
+    int crewLimit = AEIILimits::Crew(this);
 
     if (storeCrewBlue)
     {
@@ -330,9 +333,10 @@ HOOK_METHOD(ShipManager, IsCrewOverFull, () -> bool)
     LOG_HOOK("HOOK_METHOD -> ShipManager::IsCrewOverFull -> Begin (CustomShips.cpp)\n")
     if (iShipId == 1) return false; // no limit for enemy
 
-    auto custom = CustomShipSelect::GetInstance();
     float crewCount = G_->GetCrewFactory()->GetCrewCapacityUsed();
-    int crewLimit = custom->GetDefinition(myBlueprint.blueprintName).crewLimit;
+    int crewLimit = AEIILimits::Crew(this);
+    // Keep an existing over-limit roster playable after lowering the cap.
+    if (AEIILimits::HasOverride(this, "crew")) return false;
 
     if (crewLimit >= crewCount) return false;
 

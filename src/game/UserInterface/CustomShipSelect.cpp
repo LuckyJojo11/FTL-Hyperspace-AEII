@@ -1,6 +1,7 @@
 #include "Global.h"
 #include "ShipManager_Extend.h"
 #include "CustomShipSelect.h"
+#include "AEIILimitRules.h"
 #include "CustomOptions.h"
 #include "Seeds.h"
 #include "ShipUnlocks.h"
@@ -507,6 +508,18 @@ bool CustomShipSelect::ParseCustomShipNode(rapidxml::xml_node<char> *node, Custo
         {
             isCustom = true;
             def.crewLimit = boost::lexical_cast<int>(val);
+        }
+        if (name == "crewPerPage")
+        {
+            int count;
+            if (AEIILimitRules::ParseNumber(boost::trim_copy(val), false, count)
+                && count > 0 && count <= AEIILimitRules::maxPageSize)
+            {
+                isCustom = true;
+                def.crewPerPage = count;
+                def.hasCrewPerPage = true;
+            }
+            else hs_log_file("[AEII] Invalid crewPerPage '%s', keeping the inherited value.\n", val.c_str());
         }
         if (name == "shipIcons")
         {

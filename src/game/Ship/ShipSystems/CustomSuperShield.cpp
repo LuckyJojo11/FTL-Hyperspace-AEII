@@ -1,4 +1,6 @@
 #include "CustomAugments.h"
+#include "AEIIShipLimits.h"
+#include <type_traits>
 #include "Global.h"
 #include <cmath>
 
@@ -162,6 +164,28 @@ HOOK_METHOD(ShipStatus, RenderShields, (bool renderText) -> void)
 {
     LOG_HOOK("HOOK_METHOD -> ShipStatus::RenderShields -> Begin (CustomSuperShield.cpp)\n")
     if (!ship) return super(renderText);
+
+    // The vanilla player HUD only owns four circle primitives. Limit the
+    // displayed layers for this draw call, including all early return paths.
+    struct ShieldDisplay
+    {
+        ShieldPower *power;
+        int current, maximum;
+        ~ShieldDisplay()
+        {
+            if (power) { power->first = current; power->second = maximum; }
+        }
+    } display{nullptr, 0, 0};
+    if (ship->shieldSystem && AEIILimits::HasOverride(ship, "system:shields"))
+    {
+        const int circles = std::extent<decltype(ShipStatus::shieldCircleCharged)>::value;
+        auto &power = ship->shieldSystem->shields.power;
+        display.power = &power;
+        display.current = power.first;
+        display.maximum = power.second;
+        power.first = std::min(power.first, circles);
+        power.second = std::min(power.second, circles);
+    }
 
     auto superShield = ship->GetShieldPower().super;
 

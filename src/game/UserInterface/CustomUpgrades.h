@@ -1,3 +1,4 @@
+#pragma once
 #include "Global.h"
 template<unsigned int PageSize>
 class UpgradeBoxSet
@@ -11,6 +12,8 @@ public:
     void AddUpgradeBox(UpgradeBox* box);
     bool OnLoop();
     void Accept();
+    void TrimPending(int id, int limit);
+    void RefreshSlots(int limit);
 private:
     int GetNumPages()
     {
@@ -39,6 +42,8 @@ public:
     void OnLoop();
     void AddSystemBox(UpgradeBox* box, bool subSystem);
     void ConfirmUpgrades();
+    void PrepareLimitChange(const std::string &key, int id, int value);
+    void RefreshSystemSlots(ShipManager *ship);
 
     Upgrades *orig = nullptr;
     TextInput *renameInput = nullptr;

@@ -1,5 +1,6 @@
 #pragma once
 #include "Global.h"
+#include "AEIIShipLimits.h"
 #include "ToggleValue.h"
 #include "CustomBackgroundObject.h"
 #include "EventButtons.h"
@@ -717,6 +718,7 @@ struct CustomEvent
     std::vector<std::string> removeItems = std::vector<std::string>();
     std::vector<std::pair<bool, int>> removeSystems = std::vector<std::pair<bool, int>>();
     std::vector<VariableModifier> variables = std::vector<VariableModifier>();
+    std::vector<AEIILimitChange> shipLimitChanges;
     std::string playSound = "";
     std::string playMusic = "";
     bool resetMusic = false;
