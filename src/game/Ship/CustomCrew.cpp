@@ -1,6 +1,7 @@
 #include "CrewMember_Extend.h"
 #include "CrewBox_Extend.h"
 #include "ShipManager_Extend.h"
+#include "AEIIShipLimits.h"
 #include "CustomCrew.h"
 #include "CustomOptions.h"
 #include "Resources.h"
@@ -86,6 +87,7 @@ void CustomCrewManager::ParseCrewNode(rapidxml::xml_node<char> *node)
 
                 if (child->first_attribute("drone"))
                 {
+                    crew.droneRace = true;
                     std::string droneType = child->first_attribute("drone")->value();
 
                     crew.canBurn = false;
@@ -518,6 +520,10 @@ void CustomCrewManager::ParseCrewNode(rapidxml::xml_node<char> *node)
                         if (str == "powerResource")
                         {
                             ParseAbilityResource(stat); // doesn't get used directly for now, just allows it to be defined
+                        }
+                        if (str == "randomRecruit")
+                        {
+                            crew.randomRecruit = EventsParser::ParseBoolean(val) ? 1 : 0;
                         }
                         if (str == "crewSlots")
                         {
@@ -3386,12 +3392,27 @@ HOOK_METHOD(ShipManager, AddCrewMemberFromString, (const std::string& name, cons
     return super(name, actualRace, intruder, roomId, init, male);
 }
 
+// Only gate recruitment. Lower-level creation also handles summons and boarding.
+static bool BlockRecruitment(ShipManager *ship, const std::string &race, bool hostile)
+{
+    if (hostile || loadingGame || !AEIILimits::HasOverride(ship, "crew")) return false;
+    CustomCrewManager::GetInstance()->RefreshCapacity();
+    return !ship->CanFitCrew(race);
+}
+
+HOOK_METHOD(CompleteShip, AddCrewMember, (const CrewBlueprint *blueprint, bool hostile) -> CrewMember*)
+{
+    if (blueprint && BlockRecruitment(shipManager, blueprint->name, hostile)) return nullptr;
+    return super(blueprint, hostile);
+}
+
 HOOK_METHOD(CompleteShip, AddCrewMember, (const std::string &race, const std::string &name, bool hostile) -> CrewMember*)
 {
     LOG_HOOK("HOOK_METHOD -> CompleteShip::AddCrewMember -> Begin (CustomCrew.cpp)\n")
     std::vector<std::string> blueprintList = G_->GetBlueprints()->GetBlueprintList(race);
     if (blueprintList.empty())
     {
+        if (BlockRecruitment(shipManager, race, hostile)) return nullptr;
         return super(race, name, hostile);
     }
     else
@@ -6453,6 +6474,21 @@ HOOK_METHOD_PRIORITY(CrewAI, OnLoop, -100, () -> void)
 }
 
 static std::unordered_map<CrewMember*, std::pair<bool, bool>> g_tempOutOfGame = std::unordered_map<CrewMember*, std::pair<bool, bool>>();
+
+float CustomCrewManager::RefreshCapacity()
+{
+    crewCapacityUsed = 0.f;
+    for (auto member : G_->GetCrewFactory()->crewMembers)
+    {
+        if (member->iShipId != 0 || (member->bOutOfGame && !member->clone_ready)
+            || !member->CountForVictory()) continue;
+        auto def = GetDefinition(member->species);
+        bool noSlot = false;
+        CM_EX(member)->CalculateStat(CrewStat::NO_SLOT, def, &noSlot);
+        if (!noSlot) crewCapacityUsed += CM_EX(member)->CalculateStat(CrewStat::CREW_SLOTS, def);
+    }
+    return crewCapacityUsed;
+}
 
 // Don't count noSlot crew towards crew counts
 HOOK_METHOD(CrewMemberFactory, OnLoop, () -> void)

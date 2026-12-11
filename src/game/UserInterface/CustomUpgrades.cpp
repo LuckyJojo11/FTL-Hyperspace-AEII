@@ -1,4 +1,6 @@
 #include "CustomSystems.h"
+#include "AEIIShipLimits.h"
+#include "AEIILimitRules.h"
 #include "CustomUpgrades.h"
 #include "CustomShipSelect.h"
 #include <boost/lexical_cast.hpp>
@@ -123,14 +125,14 @@ bool UpgradeBoxSet<PageSize>::OnLoop()
             int maxLevel = system->maxLevel;
             int currUpgrade = maxPower + i->tempUpgrade;
 
-            if (currUpgrade == maxLevel && i->tempUpgrade > 0)
+            if (currUpgrade >= maxLevel && i->tempUpgrade > 0)
             {
                 i->currentButton = &i->maxButton;
             }
             else
             {
                 i->currentButton = &i->boxButton;
-                i->boxButton.SetActive(maxPower != maxLevel);
+                i->boxButton.SetActive(maxPower < maxLevel);
             }
 
             if (i->currentButton != nullptr && (i->currentButton->bHover || i->currentButton->bSelected))
@@ -162,6 +164,69 @@ void UpgradeBoxSet<PageSize>::Accept()
     }
 }
 
+
+template<unsigned int PageSize>
+void UpgradeBoxSet<PageSize>::TrimPending(int id, int limit)
+{
+    for (auto &page : boxes)
+    {
+        for (auto box : page)
+        {
+            if (box->system && box->system->iSystemType == id && box->tempUpgrade > 0
+                && box->system->powerState.second + box->tempUpgrade > limit)
+                box->Undo(); // Native refund for the affected pending purchase.
+        }
+    }
+}
+
+template<unsigned int PageSize>
+void UpgradeBoxSet<PageSize>::RefreshSlots(int limit)
+{
+    if (!orig || boxes.empty()) return;
+    int count = (boxes.size() - 1) * PageSize + boxes.back().size();
+    while (count > limit && !boxes.back().empty() && !boxes.back().back()->system)
+    {
+        delete boxes.back().back();
+        boxes.back().pop_back();
+        if (boxes.back().empty() && boxes.size() > 1) boxes.pop_back();
+        --count;
+    }
+    while (count < limit)
+    {
+        const int x = orig->position.x + 39 + 66 * (count % PageSize);
+        AddUpgradeBox(new UpgradeBox(Point(x, orig->position.y + 115), false));
+        ++count;
+    }
+    currentPage = std::min(currentPage, GetNumPages() - 1);
+}
+
+void CustomUpgrades::RefreshSystemSlots(ShipManager *ship)
+{
+    if (orig && orig->shipManager == ship) systemBoxes.RefreshSlots(AEIILimits::Systems(ship));
+}
+
+void CustomUpgrades::PrepareLimitChange(const std::string &key, int id, int value)
+{
+    if (!orig || !orig->shipManager) return;
+    if (id != SYS_INVALID)
+    {
+        systemBoxes.TrimPending(id, value);
+        subSystemBoxes.TrimPending(id, value);
+    }
+    if (key == "reactor")
+    {
+        auto &button = orig->reactorButton;
+        const int installed = PowerManager::GetPowerManager(0)->currentPower.second;
+        const auto &def = CustomShipSelect::GetInstance()->GetDefinition(orig->shipManager->myBlueprint.blueprintName);
+        while (button.tempUpgrade > 0 && installed + button.tempUpgrade > value)
+        {
+            const int column = (installed + button.tempUpgrade - 1) / 5 + 1;
+            const int price = AEIILimitRules::ReactorCost(def.reactorPrices, def.reactorPriceIncrement, column);
+            if (price >= 0) orig->shipManager->ModifyScrapCount(price, false);
+            --button.tempUpgrade;
+        }
+    }
+}
 
 void CustomUpgrades::OnInit(Upgrades *upgrades, ShipManager *ship)
 {
@@ -226,8 +291,8 @@ void CustomUpgrades::MouseMove(int mX, int mY)
 void CustomUpgrades::OnLoop()
 {
     bool undoActive = orig->reactorButton.tempUpgrade > 0;
-    undoActive = systemBoxes.OnLoop() || undoActive;
-    undoActive = subSystemBoxes.OnLoop() || undoActive;
+    undoActive |= systemBoxes.OnLoop();
+    undoActive |= subSystemBoxes.OnLoop();
 
     orig->undoButton.SetActive(undoActive);
     if (allowRename)
@@ -424,7 +489,7 @@ HOOK_METHOD(Upgrades, OnInit, (ShipManager *ship) -> void)
 
     auto def = CustomShipSelect::GetInstance()->GetDefinition(ship->myBlueprint.blueprintName);
 
-    int sysLimit = def.systemLimit;
+    int sysLimit = AEIILimits::Systems(ship);
     int subsystemLimit = def.subsystemLimit;
 
     ClearUpgradeBoxes();
@@ -690,9 +755,11 @@ HOOK_STATIC(ShipSystem, RenderPowerBoxesPlain, (int x, int y, int width, int hei
         CSurface::GL_SetColor(COLOR_WHITE);
         for (int i = 0; i < 8; i++)
         {
-            if (current - barIncrement < 8 - i)
+            const int costIndex = 6 - i + barIncrement;
+            if (current - barIncrement < 8 - i && costIndex >= 0
+                && static_cast<size_t>(costIndex) < upgradeCosts->size())
             {
-                freetype::easy_print(0, infoBoxUpgradeCostPos.x, infoBoxUpgradeCostPos.y + (float)(i * 26), SystemNoPurchaseThreshold::to_string((*upgradeCosts)[6 - i + barIncrement]));
+                freetype::easy_print(0, infoBoxUpgradeCostPos.x, infoBoxUpgradeCostPos.y + (float)(i * 26), SystemNoPurchaseThreshold::to_string((*upgradeCosts)[costIndex]));
             }
         }
         CSurface::GL_SetColor(originalColor);

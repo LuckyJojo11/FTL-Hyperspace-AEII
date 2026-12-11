@@ -1,0 +1,95 @@
+<!-- Append to data/events.xml only in a test installation. -->
+<event name="AEII_CHOICE_TYPES_TEST">
+	<text>AEII choice types. Start with a ship with working engines. The disabled rows should never trigger an event.</text>
+	<choice>
+		<text>Vanilla option without type.</text>
+		<event/>
+	</choice>
+	<choice req="engines" lvl="1" hidden="true" blue="true">
+		<text>Native blue option without type (engines).</text>
+		<event/>
+	</choice>
+	<choice type="0">
+		<text>Explicit type 0.</text>
+		<event/>
+	</choice>
+	<choice type="1">
+		<text>Explicit type 1. This row must stay disabled.</text>
+		<event load="AEII_CHOICE_TYPES_TEST_UNEXPECTED"/>
+	</choice>
+	<choice type="2">
+		<text>Explicit type 2 without a requirement.</text>
+		<event/>
+	</choice>
+	<choice type="3">
+		<text>Custom red type 3.</text>
+		<event>
+			<text>This nested event should show a green option.</text>
+			<choice type="4">
+				<text>Green choice in a nested event. Return via the test event list.</text>
+				<event load="AEII_CHOICE_TYPES_TEST_RELOAD"/>
+			</choice>
+		</event>
+	</choice>
+	<choice type="4">
+		<text>Custom green type 4.</text>
+		<event/>
+	</choice>
+	<choice type="5">
+		<text>Custom dark red type 5. This row must stay disabled.</text>
+		<event load="AEII_CHOICE_TYPES_TEST_UNEXPECTED"/>
+	</choice>
+	<choice type="4" req="engines" lvl="99" hidden="false">
+		<text>Custom green with an impossible requirement. If visible, this must use type 1 and stay disabled.</text>
+		<event load="AEII_CHOICE_TYPES_TEST_UNEXPECTED"/>
+	</choice>
+	<choice type="9999">
+		<text>Undefined type 9999. Use the type 0 color.</text>
+		<event/>
+	</choice>
+	<choice type="3" req="engines" lvl="1" hidden="true">
+		<text>Custom red with a fulfilled engine requirement.</text>
+		<event/>
+	</choice>
+	<choice type="5" req="engines" lvl="1" hidden="true">
+		<text>Custom disabled type with a fulfilled requirement.</text>
+		<event load="AEII_CHOICE_TYPES_TEST_UNEXPECTED"/>
+	</choice>
+	<choice type="3">
+		<text>This long red choice should wrap naturally across several lines. Its automatically generated number should match the first line and every subsequent line. Move the pointer across the option to check the native yellow highlight, then scroll through the dialog and check the same text again at a different vertical position.</text>
+		<event/>
+	</choice>
+	<choice type="4" hidden="false">
+		<text>Custom green with a scrap reward.</text>
+		<event>
+			<item_modify>
+				<item type="scrap" min="10" max="10"/>
+			</item_modify>
+		</event>
+	</choice>
+	<choice type="3">
+		<text>Reload the test through an event list.</text>
+		<event load="AEII_CHOICE_TYPES_TEST_RELOAD"/>
+	</choice>
+	<choice type="4">
+		<text>Leave the test.</text>
+		<event/>
+	</choice>
+</event>
+
+<eventList name="AEII_CHOICE_TYPES_TEST_RELOAD">
+	<event load="AEII_CHOICE_TYPES_TEST_RELOAD_TARGET"/>
+</eventList>
+
+<!-- Defer the return until selection so native event preloading sees no cycle. -->
+<event name="AEII_CHOICE_TYPES_TEST_RELOAD_TARGET">
+	<loadEvent>AEII_CHOICE_TYPES_TEST</loadEvent>
+</event>
+
+<event name="AEII_CHOICE_TYPES_TEST_UNEXPECTED">
+	<text>FAIL: An option that should be disabled was selected.</text>
+	<choice>
+		<text id="continue"/>
+		<event load="AEII_CHOICE_TYPES_TEST_RELOAD"/>
+	</choice>
+</event>

@@ -1,4 +1,5 @@
 #include "Global.h"
+#include "AEIIShipLimits.h"
 #include "Resources.h"
 #include <chrono>
 
@@ -152,6 +153,7 @@ HOOK_METHOD(WorldManager, LoadGame, (const std::string& file) -> void)
     LOG_HOOK("HOOK_METHOD -> WorldManager::LoadGame -> Begin (Global.cpp)\n")
 
     loadingGame = true;
+    AEIILimits::BeginLoad();
 
     // block time advancement during loading
     CFPS *cFPS = G_->GetCFPS();
@@ -163,4 +165,5 @@ HOOK_METHOD(WorldManager, LoadGame, (const std::string& file) -> void)
     cFPS->SpeedFactor = speed;
 
     loadingGame = false;
+    AEIILimits::FinishLoad(playerShip ? playerShip->shipManager : nullptr);
 }

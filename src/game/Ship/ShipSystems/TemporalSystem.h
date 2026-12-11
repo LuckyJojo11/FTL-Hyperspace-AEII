@@ -23,6 +23,12 @@ public:
     };
 
     static int GetDilationDuration(int systemLevel);
+    static bool SupportsLevel(int level)
+    {
+        for (int i = 1; i <= level; ++i)
+            if (!levelSpeed.count(i) || !levelSlow.count(i)) return false;
+        return true;
+    }
     static int GetDilationCooldown(int systemLevel);
     static float GetDilationStrength(int effectStrength); // negative for slow
     static void ParseSystemNode(rapidxml::xml_node<char>* node);

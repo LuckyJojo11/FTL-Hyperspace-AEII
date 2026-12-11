@@ -1,5 +1,9 @@
 #include "CustomCommandGui.h"
 #include "CustomOptions.h"
+#include "AEIILimitRules.h"
+#include "AEIIShipLimits.h"
+#include "CustomShipSelect.h"
+#include <algorithm>
 
 CustomCommandGui CustomCommandGui::instance = CustomCommandGui();
 
@@ -57,11 +61,11 @@ void CustomCommandGui::MouseMove(int mX, int mY)
 
 void CustomCommandGui::LButtonDown(int mX, int mY, bool shiftHeld)
 {
-    if (crewUpButton->bActive && crewUpButton->bHover)
+    if (currentCrewPage > 0 && crewUpButton->bActive && crewUpButton->bHover)
     {
         currentCrewPage--;
     }
-    if (crewDownButton->bActive && crewDownButton->bHover)
+    if (currentCrewPage < maxPage && crewDownButton->bActive && crewDownButton->bHover)
     {
         currentCrewPage++;
     }
@@ -89,8 +93,7 @@ HOOK_METHOD(CrewControl, MouseMove, (int mX, int mY, int wX, int wY) -> void)
 
     if (draggingCrewMember != nullptr && !crewBoxes.empty())
     {
-        int index = (mY-155)/30;
-        int draggingIndex = 9999;
+        int index = (mY - AEIILimitRules::firstCrewY) / AEIILimitRules::crewSpacing;
         if (index < 0) index = 0;
         if (index >= crewBoxes.size()) index = crewBoxes.size()-1;
         if (crewBoxes[index]->pCrew == draggingCrewMember) return;
@@ -252,8 +255,10 @@ HOOK_METHOD(CrewControl, OnRender, () -> void)
 HOOK_METHOD(CrewControl, LinkShip, (ShipManager *ship) -> void)
 {
     LOG_HOOK("HOOK_METHOD -> CrewControl::LinkShip -> Begin (CustomCommandGui.cpp)\n")
-    super(ship);
     CustomCommandGui::GetInstance()->currentCrewPage = 0;
+    CustomCommandGui::GetInstance()->draggingCrewMember = nullptr;
+    lastCrewPage = -1;
+    super(ship);
 }
 
 HOOK_METHOD(CrewControl, UpdateCrewBoxes, () -> void)
@@ -284,40 +289,46 @@ HOOK_METHOD(CrewControl, UpdateCrewBoxes, () -> void)
         }
     }
 
-    int currentCrewPage = CustomCommandGui::GetInstance()->currentCrewPage;
+    auto gui = CustomCommandGui::GetInstance();
+    int perPage = AEIILimits::CrewPerPage(shipManager);
+    // Preserve the single extra MIND_ORDER row only for the legacy layout.
+    if (hasMindCrew && shipManager && !AEIILimits::HasOverride(shipManager, "crewPerPage")
+        && !CustomShipSelect::GetInstance()->GetDefinition(shipManager->myBlueprint.blueprintName).hasCrewPerPage
+        && crewList.size() <= static_cast<size_t>(perPage + 1)) ++perPage;
 
-    int maxCrewBoxes = 8;
+    const AEIILimitRules::CrewPage page(crewList.size(), perPage, gui->currentCrewPage);
+    gui->maxPage = page.last;
+    gui->currentCrewPage = page.page;
+    if (gui->draggingCrewMember && std::find(crewList.begin(), crewList.end(), gui->draggingCrewMember) == crewList.end())
+        gui->draggingCrewMember = nullptr;
 
-    CustomCommandGui::GetInstance()->maxPage = ((int)crewList.size() - 1) / 8; // always rounds towards 0
-    if (hasMindCrew && crewList.size() <= 9)
-    {
-        CustomCommandGui::GetInstance()->maxPage = 0;
-        maxCrewBoxes = 9;
-    }
+    // Counts alone miss a death followed by recruitment or a reordered roster.
+    bool unchanged = lastCrewPage == page.page && lastCrewCount == crewList.size()
+        && crewBoxes.size() == static_cast<size_t>(page.visible);
+    for (int i = 0; unchanged && i < page.visible; ++i)
+        unchanged = crewBoxes[i]->pCrew == crewList[page.first + i];
+    if (unchanged) return;
 
-    if (currentCrewPage > CustomCommandGui::GetInstance()->maxPage)
-    {
-        currentCrewPage = CustomCommandGui::GetInstance()->maxPage;
-    }
-
-    if (lastCrewPage == currentCrewPage && lastCrewCount == crewList.size() && !(crewList.size() > 0 && crewBoxes.size() == 0))
-    {
-        return;
-    }
-
-    CustomCommandGui::GetInstance()->currentCrewPage = currentCrewPage;
+    selectedCrewBox = -1;
     ClearCrewBoxes();
-
-    int counter = 0;
-    int boxY = 155;
-    for (auto it = crewList.begin() + (8*currentCrewPage); it != crewList.end(); ++it)
+    for (int i = 0; i < page.visible; ++i)
     {
-        crewBoxes.push_back(new CrewBox(Point(10, boxY), *it, counter++));
-        if (counter ==  maxCrewBoxes) break;
-        boxY += 30;
+        const int y = AEIILimitRules::firstCrewY + i * AEIILimitRules::crewSpacing;
+        crewBoxes.push_back(new CrewBox(Point(10, y), crewList[page.first + i], i));
     }
-
-    lastCrewPage = currentCrewPage;
+    if (page.visible)
+    {
+        const int bottom = AEIILimitRules::firstCrewY + page.visible * AEIILimitRules::crewSpacing;
+        saveStations.SetLocation(Point(24, bottom - 3));
+        returnStations.SetLocation(Point(63, bottom - 3));
+    }
+    if (gui->crewUpButton && gui->crewDownButton)
+    {
+        gui->crewUpButton->bHover = gui->crewDownButton->bHover = false;
+        gui->crewUpButton->bActive = page.page > 0;
+        gui->crewDownButton->bActive = page.page < page.last;
+    }
+    lastCrewPage = page.page;
     lastCrewCount = crewList.size();
 }
 

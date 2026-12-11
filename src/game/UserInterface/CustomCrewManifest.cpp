@@ -1,6 +1,7 @@
 #include "CustomCrewManifest.h"
 #include "CustomOptions.h"
 #include "CustomShipSelect.h"
+#include "AEIIShipLimits.h"
 #include "CustomCrew.h"
 #include <algorithm>
 #include <boost/lexical_cast.hpp>
@@ -156,12 +157,13 @@ void CrewMemberFactory::MoveCrewMemberToSpot(CrewMember *crew, CrewMember *other
 int CustomCrewManifest::GetEffectiveCrewLimit(ShipManager *ship)
 {
     CrewMemberFactory *crewFactory = G_->GetCrewFactory();
-    int shipLimit = CustomShipSelect::GetInstance()->GetDefinition(ship->myBlueprint.blueprintName).crewLimit;
+    int shipLimit = AEIILimits::Crew(ship);
     int crewCount = crewFactory->GetCrewCount(0);
     float crewCapacityUsed = crewFactory->GetCrewCapacityUsed();
 
     if (crewCapacityUsed > shipLimit) // over capacity
     {
+        if (AEIILimits::HasOverride(ship, "crew")) return crewCount;
         int overSlots = std::ceil(crewCapacityUsed - shipLimit);
         return crewCount - overSlots;
     }
@@ -205,6 +207,8 @@ void CustomCrewManifest::OnInit(CrewManifest *manifest, ShipManager *ship)
     }
 
     crewEquipBoxes.clear();
+    // An automated ship can have a zero-slot limit and no crew at all.
+    if (crewLimit == 0) crewEquipBoxes.emplace_back();
 
     int boxX = crewManifest->position.x + 75;
     int boxY = crewManifest->position.y - 45;
@@ -413,6 +417,8 @@ void CustomCrewManifest::Update()
         if (newCrewLimit != crewLimit)
         {
             crewLimit = newCrewLimit;
+            crewManifest->confirmingDelete = -1;
+            draggingCrewMember = nullptr;
             OnInit(crewManifest, crewManifest->shipManager);
         }
     }

@@ -9,3 +9,7 @@ void ParseCustomColorsNode(rapidxml::xml_node<char>* node);
 
 
 void ParseChoiceColorsNode(rapidxml::xml_node<char>* node);
+
+extern GL_Color COLOR_CHOICE_YELLOW;
+extern GL_Color COLOR_CHOICE_GRAY;
+extern GL_Color COLOR_CHOICE_CYAN;

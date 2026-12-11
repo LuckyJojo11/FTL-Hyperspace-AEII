@@ -30,6 +30,9 @@ struct ShipManager_Extend
     ShipManager *orig;
     bool isNewShip = false;
     bool hasCustomDef = false;
+    std::map<std::string, int> aeiiLimits;
+    std::map<int, int> aeiiOriginalLevels;
+    int aeiiOriginalHull = 0;
     std::map<std::string, int> hiddenAugs = std::map<std::string, int>();
 
     std::map<std::string, int> GetAugmentList();

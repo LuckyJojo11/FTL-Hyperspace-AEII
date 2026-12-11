@@ -1,4 +1,5 @@
 #include "CommandConsole.h"
+#include "AEIIShipLimits.h"
 #include "ShipUnlocks.h"
 #include "CustomStore.h"
 #include "CustomOptions.h"
@@ -34,6 +35,7 @@ HOOK_METHOD(MouseControl, OnRender, () -> void)
 bool CommandConsole::RunCommand(CommandGui *commandGui, const std::string& cmd)
 {
     hs_log_file("%s\n", cmd.c_str());
+    if (AEIILimits::Command(cmd)) return true;
 
     std::string command = cmd;
 
@@ -475,7 +477,8 @@ HOOK_METHOD(CommandGui, RunCommand, (std::string& command) -> void)
 
         // This is here instead of in CommandConsole::RunCommand because CommandGui has shipComplete
         if(boost::to_upper_copy(command) == "GOD")
-            PowerManager::GetPowerManager(0)->currentPower.second = CustomShipSelect::GetInstance()->GetDefinition(shipComplete->shipManager->myBlueprint.blueprintName).maxReactorLevel;
+            auto &power = PowerManager::GetPowerManager(0)->currentPower.second;
+            power = std::max(power, AEIILimits::Reactor(shipComplete->shipManager));
     }
 }
 

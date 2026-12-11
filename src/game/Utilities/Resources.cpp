@@ -29,6 +29,7 @@
 #include "CustomSystems.h"
 #include "AlternateOxygenRendering.h"
 #include "CustomColors.h"
+#include "AEIIChoiceTypes.h"
 #include "CustomShips.h"
 #include "CustomCrystalShard.h"
 #include "CustomShipGenerator.h"
@@ -271,6 +272,10 @@ void Global::PreInitializeResources(ResourceControl *resources)
             if (strcmp(node->name(), "customChoiceColors") == 0)
             {
                 ParseChoiceColorsNode(node);
+            }
+            if (strcmp(node->name(), "choiceTypes") == 0)
+            {
+                AEIIChoiceTypes::Parse(node);
             }
         }
 

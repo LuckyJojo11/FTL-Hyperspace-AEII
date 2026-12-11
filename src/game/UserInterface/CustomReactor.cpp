@@ -1,4 +1,6 @@
 #include "CustomReactor.h"
+#include "AEIILimitRules.h"
+#include "AEIIShipLimits.h"
 #include "CustomShipSelect.h"
 #include "CustomShips.h"
 #include <cmath>
@@ -13,7 +15,7 @@ HOOK_METHOD(ReactorButton, OnClick, ()-> void)
     const CustomShipDefinition &def = customSel->GetDefinition(ship->myBlueprint.blueprintName);
     const std::vector<int> &reactorCosts = def.reactorPrices;
     int increment = def.reactorPriceIncrement;
-    int maxLevel = def.maxReactorLevel;
+    int maxLevel = AEIILimits::Reactor(ship);
 
     PowerManager* playerPowerMngr = PowerManager::GetPowerManager(0);
     EventSystem* eventSys = G_->GetEventSystem();
@@ -24,12 +26,8 @@ HOOK_METHOD(ReactorButton, OnClick, ()-> void)
 
     if(tempLevel < maxLevel && bHover){
 
-        int currentCost;
-        if(reactorCosts[coloumn] >= 0){
-            currentCost = reactorCosts[coloumn];
-        } else {
-            currentCost = reactorCosts[0] + (coloumn - 1) * increment;
-        }
+        const int currentCost = AEIILimitRules::ReactorCost(reactorCosts, increment, coloumn);
+        if (currentCost < 0) return;
 
         if(currentScrap >= currentCost){
             ship->ModifyScrapCount(-currentCost, false);
@@ -59,12 +57,8 @@ HOOK_METHOD(ReactorButton, OnRightClick, ()->void)
 
     if(tempUpgrade > 0 && bHover){
 
-        int currentCost;
-        if(reactorCosts[coloumn] >= 0){
-            currentCost = reactorCosts[coloumn];
-        } else {
-            currentCost = reactorCosts[0] + (coloumn - 1) * increment;
-        }
+        const int currentCost = AEIILimitRules::ReactorCost(reactorCosts, increment, coloumn);
+        if (currentCost < 0) return;
 
         ship->ModifyScrapCount(currentCost, false);
         tempUpgrade--;
@@ -78,7 +72,7 @@ HOOK_METHOD(ReactorButton, OnRender, ()->void)
     const CustomShipDefinition &def = CustomShipSelect::GetInstance()->GetDefinition(ship->myBlueprint.blueprintName);
     const std::vector<int> &reactorCosts = def.reactorPrices;
     int increment = def.reactorPriceIncrement;
-    int maxLevel = def.maxReactorLevel;
+    int maxLevel = AEIILimits::Reactor(ship);
 
     PowerManager* playerPowerMngr = PowerManager::GetPowerManager(0);
     int currentScrap = ship->currentScrap;
@@ -107,7 +101,7 @@ HOOK_METHOD(ReactorButton, OnRender, ()->void)
     //adjusting levels for rendering
     if(tempLevel >= 25){
         overCol = ceil((tempLevel - 25) / 5) + 1;
-        if(tempLevel == maxLevel && (maxLevel % 5 == 0)) overCol--;
+        if(tempLevel >= maxLevel && (tempLevel % 5 == 0)) overCol--;
         if(displayReactorLevel < (overCol * 5)){
             displayTempUpgrade = displayTempUpgrade - (overCol * 5 - displayReactorLevel);
             displayReactorLevel = 0;
@@ -117,11 +111,8 @@ HOOK_METHOD(ReactorButton, OnRender, ()->void)
     }
 
     int displayTempLevel = displayTempUpgrade + displayReactorLevel;
-    int displayMaxLevel = maxLevel;
-    while(displayMaxLevel > 25){
-        displayMaxLevel -= 5;
-    }
-    int displayMaxCol = (displayMaxLevel > 20) ? 5 : ceil(displayMaxLevel / 5);
+    int displayMaxLevel = std::min(25, std::max(0, maxLevel - overCol * 5));
+    int displayMaxCol = (displayMaxLevel + 4) / 5;
 
     //reactor upgrade boxes rendering
     GL_Color currentColour = (bActive && bHover) ? hoverColour : dirtyWhite;
@@ -136,15 +127,10 @@ HOOK_METHOD(ReactorButton, OnRender, ()->void)
             CSurface::GL_DrawRect(baseX + 30 + col * 44, baseY + 74 - row * 13, 32, -8, colour);
         }
 
-        int currentCost;
-        if(reactorCosts[col + 1 + overCol] >= 0){
-            currentCost = reactorCosts[col + 1 + overCol];
-        } else {
-            currentCost = reactorCosts[0] + (col + overCol) * increment;
-        }
+        const int currentCost = AEIILimitRules::ReactorCost(reactorCosts, increment, col + 1 + overCol);
 
         //prices over the coloumns
-        std::string price = col >= displayMaxCol ? "--" : std::to_string(currentCost);
+        std::string price = col >= displayMaxCol || currentCost < 0 ? "--" : std::to_string(currentCost);
         CSurface::GL_SetColor(currentColour);
         freetype::easy_printRightAlign(5, baseX + 47 + col * 44, baseY + 2, price);
     }
@@ -162,13 +148,8 @@ HOOK_METHOD(ReactorButton, OnRender, ()->void)
     freetype::easy_print(52, baseX + powerBarsTextOffset + powerBarsTextSize1, baseY + 89, reactorText);
 
     //current price
-    int currentCost;
-    if(reactorCosts[coloumn] >= 0){
-        currentCost = reactorCosts[coloumn];
-    } else {
-        currentCost = reactorCosts[0] + (coloumn - 1) * increment;
-    }
-    std::string currentPrice = std::to_string(currentCost);
+    const int currentCost = AEIILimitRules::ReactorCost(reactorCosts, increment, coloumn);
+    std::string currentPrice = currentCost < 0 ? "--" : std::to_string(currentCost);
     CSurface::GL_SetColor(currentColour);
     if(!bActive) freetype::easy_printCenter(52, baseX + 238, baseY + 88, G_->GetTextLibrary()->GetText("upgrade_max"));
     else if(tempLevel == maxLevel) freetype::easy_print(52, baseX + 233, baseY + 88, "--");
@@ -179,13 +160,10 @@ HOOK_METHOD(ReactorButton, OnRender, ()->void)
 HOOK_METHOD(ShipManager, CanUpgrade, (int systemId, int amount) -> int)
 {
     LOG_HOOK("HOOK_METHOD -> ShipManager::CanUpgrade -> Begin (CustomReactor.cpp)\n")
-    if (systemId == 17)
+    if (systemId == SYS_REACTOR)
     {
-        auto customSel = CustomShipSelect::GetInstance();
-        const CustomShipDefinition &def = customSel->GetDefinition(myBlueprint.blueprintName);
-        int maxLevel = def.maxReactorLevel;
         auto reactor = PowerManager::GetPowerManager(iShipId);
-        return std::min(amount, maxLevel - reactor->currentPower.second);
+        return AEIILimitRules::UpgradeAmount(reactor->currentPower.second, AEIILimits::Reactor(this), amount);
     }
     return super(systemId, amount);
 }

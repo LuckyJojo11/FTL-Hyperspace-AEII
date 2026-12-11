@@ -1,0 +1,191 @@
+AEII – previous ship limit and HUD code
+Uncompiled excerpts retained for upstream merges. Line numbers refer to the original files.
+
+src/game/Gameplay/World/CustomEvents.cpp
+========================================
+Lines 6297
+    FileHelper::writeInt(file, playerVariables.size());
+
+src/game/Ship/CustomShips.cpp
+=============================
+Lines 269
+    auto custom = CustomShipSelect::GetInstance();
+
+Lines 271
+    int crewLimit = custom->GetDefinition(myBlueprint.blueprintName).crewLimit;
+
+Lines 292
+    auto custom = CustomShipSelect::GetInstance();
+
+Lines 294
+    int crewLimit = custom->GetDefinition(myBlueprint.blueprintName).crewLimit;
+
+Lines 333
+    auto custom = CustomShipSelect::GetInstance();
+
+Lines 335
+    int crewLimit = custom->GetDefinition(myBlueprint.blueprintName).crewLimit;
+
+src/game/Ship/ShipSystems/CustomSystems.cpp
+===========================================
+Lines 1103,2
+    auto custom = CustomShipSelect::GetInstance();
+    int sysLimit = custom->GetDefinition(myBlueprint.blueprintName).systemLimit;
+
+src/game/UserInterface/CommandConsole.cpp
+=========================================
+Lines 479
+            PowerManager::GetPowerManager(0)->currentPower.second = CustomShipSelect::GetInstance()->GetDefinition(shipComplete->shipManager->myBlueprint.blueprintName).maxReactorLevel;
+
+src/game/UserInterface/CustomCommandGui.cpp
+===========================================
+Lines 60
+    if (crewUpButton->bActive && crewUpButton->bHover)
+
+Lines 64
+    if (crewDownButton->bActive && crewDownButton->bHover)
+
+Lines 92,2
+        int index = (mY-155)/30;
+        int draggingIndex = 9999;
+
+Lines 255
+    super(ship);
+
+Lines 287,12
+    int currentCrewPage = CustomCommandGui::GetInstance()->currentCrewPage;
+
+    int maxCrewBoxes = 8;
+
+    CustomCommandGui::GetInstance()->maxPage = ((int)crewList.size() - 1) / 8; // always rounds towards 0
+    if (hasMindCrew && crewList.size() <= 9)
+    {
+        CustomCommandGui::GetInstance()->maxPage = 0;
+        maxCrewBoxes = 9;
+    }
+
+    if (currentCrewPage > CustomCommandGui::GetInstance()->maxPage)
+
+Lines 300
+        currentCrewPage = CustomCommandGui::GetInstance()->maxPage;
+
+Lines 302,2
+
+    if (lastCrewPage == currentCrewPage && lastCrewCount == crewList.size() && !(crewList.size() > 0 && crewBoxes.size() == 0))
+
+Lines 305
+        return;
+
+Lines 307,7
+
+    CustomCommandGui::GetInstance()->currentCrewPage = currentCrewPage;
+    ClearCrewBoxes();
+
+    int counter = 0;
+    int boxY = 155;
+    for (auto it = crewList.begin() + (8*currentCrewPage); it != crewList.end(); ++it)
+
+Lines 315,3
+        crewBoxes.push_back(new CrewBox(Point(10, boxY), *it, counter++));
+        if (counter ==  maxCrewBoxes) break;
+        boxY += 30;
+
+Lines 319,2
+
+    lastCrewPage = currentCrewPage;
+
+src/game/UserInterface/CustomCrewManifest.cpp
+=============================================
+Lines 159
+    int shipLimit = CustomShipSelect::GetInstance()->GetDefinition(ship->myBlueprint.blueprintName).crewLimit;
+
+src/game/UserInterface/CustomReactor.cpp
+========================================
+Lines 16
+    int maxLevel = def.maxReactorLevel;
+
+Lines 27,6
+        int currentCost;
+        if(reactorCosts[coloumn] >= 0){
+            currentCost = reactorCosts[coloumn];
+        } else {
+            currentCost = reactorCosts[0] + (coloumn - 1) * increment;
+        }
+
+Lines 62,6
+        int currentCost;
+        if(reactorCosts[coloumn] >= 0){
+            currentCost = reactorCosts[coloumn];
+        } else {
+            currentCost = reactorCosts[0] + (coloumn - 1) * increment;
+        }
+
+Lines 81
+    int maxLevel = def.maxReactorLevel;
+
+Lines 110
+        if(tempLevel == maxLevel && (maxLevel % 5 == 0)) overCol--;
+
+Lines 120,5
+    int displayMaxLevel = maxLevel;
+    while(displayMaxLevel > 25){
+        displayMaxLevel -= 5;
+    }
+    int displayMaxCol = (displayMaxLevel > 20) ? 5 : ceil(displayMaxLevel / 5);
+
+Lines 139,6
+        int currentCost;
+        if(reactorCosts[col + 1 + overCol] >= 0){
+            currentCost = reactorCosts[col + 1 + overCol];
+        } else {
+            currentCost = reactorCosts[0] + (col + overCol) * increment;
+        }
+
+Lines 147
+        std::string price = col >= displayMaxCol ? "--" : std::to_string(currentCost);
+
+Lines 165,7
+    int currentCost;
+    if(reactorCosts[coloumn] >= 0){
+        currentCost = reactorCosts[coloumn];
+    } else {
+        currentCost = reactorCosts[0] + (coloumn - 1) * increment;
+    }
+    std::string currentPrice = std::to_string(currentCost);
+
+Lines 182
+    if (systemId == 17)
+
+Lines 184,3
+        auto customSel = CustomShipSelect::GetInstance();
+        const CustomShipDefinition &def = customSel->GetDefinition(myBlueprint.blueprintName);
+        int maxLevel = def.maxReactorLevel;
+
+Lines 188
+        return std::min(amount, maxLevel - reactor->currentPower.second);
+
+src/game/UserInterface/CustomStore.cpp
+======================================
+Lines 2006
+    int sysLimit = isSubsystem ? custom->GetDefinition(shopper->myBlueprint.blueprintName).subsystemLimit : custom->GetDefinition(shopper->myBlueprint.blueprintName).systemLimit;
+
+src/game/UserInterface/CustomUpgrades.cpp
+=========================================
+Lines 126
+            if (currUpgrade == maxLevel && i->tempUpgrade > 0)
+
+Lines 133
+                i->boxButton.SetActive(maxPower != maxLevel);
+
+Lines 231,2
+    undoActive = undoActive || systemBoxes.OnLoop();
+    undoActive = undoActive || subSystemBoxes.OnLoop();
+
+Lines 429
+    int sysLimit = def.systemLimit;
+
+Lines 695
+            if (current - barIncrement < 8 - i)
+
+Lines 697
+                freetype::easy_print(0, infoBoxUpgradeCostPos.x, infoBoxUpgradeCostPos.y + (float)(i * 26), SystemNoPurchaseThreshold::to_string((*upgradeCosts)[6 - i + barIncrement]));

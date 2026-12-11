@@ -605,6 +605,13 @@ SHIP_CUSTOM_LOCK   Locks a customs ship (permanently)      Usage: SHIP_CUSTOM_LO
 SWITCH       	   Switch active ship                      Usage: SWITCH <ship_name>      Example: SWITCH PLAYER_SHIP_HARD_2
 SWITCHALL          Switch active ship with equipment       Usage: SWITCHALL <ship_name>   Example: SWITCHALL PLAYER_SHIP_CIRCLE
 LOADEVENT          Loads an event using LoadEvent          Usage: LOADEVENT <event_id>
+CREWLIMIT          Set player crew slot capacity           Usage: CREWLIMIT 12
+SYSTEMLIMIT        Set player main system capacity         Usage: SYSTEMLIMIT 10
+HULLLIMIT          Set maximum hull without repairs        Usage: HULLLIMIT 40
+REACTORLIMIT       Set maximum reactor upgrade level       Usage: REACTORLIMIT 40
+CREWPERPAGE        Set crew rows per HUD page (1 to 13)   Usage: CREWPERPAGE 12
+SYSTEMLEVELLIMIT   Set a supported system upgrade cap      Usage: SYSTEMLEVELLIMIT shields 8
+RANDCREW           Recruit up to count within capacity     Usage: RANDCREW 3
 VARIABLE           Set variable and/or print in FTL_HS.log Usage: VARIABLE <var_id> <n>
 METAVARIABLE       As above but for meta-variables         Usage: METAVARIABLE <var_id> <n>
 LUA                Run lua code directly for testing       Usage: LUA <code on one line>  Example: LUA print("Hello World!")
@@ -701,6 +708,8 @@ Omit score_main_right_2b when you don't care about matching a pattern outside an
 
 You can make a <customShip> with no name to set default values for all ships.
 It can be at any position within the <ships> tag.
+<crewPerPage> sets the player HUD page size on either default or named ships.
+The default is 8. Values outside 1 to 13 keep the inherited setting.
 
 <roomAnim> lets you choose animations for rooms (from animations.xml)
 roomAnim render layers:
@@ -792,6 +801,7 @@ Syntax ->
 	<customShip>
 		<hiddenAug>FIRE_EXTINGUISHERS</hiddenAug>
 		<crewLimit>12</crewLimit>
+		<crewPerPage>12</crewPerPage>
 		<systemLimit>9</systemLimit>
 	</customShip>
 
@@ -957,6 +967,7 @@ Syntax ->
 <crew>
 	(default human values except where they're obviously not)
 	<race name="newRace">
+		<randomRecruit>true</randomRecruit>                                             Optional RANDCREW eligibility. Defaults to vanilla species or positive blueprint rarity. Use false for special characters.
 		<nameRace transformName="Admiral Billy" changeIfSame="true">newRace2</nameRace>  Transforms the crew's race to newRace2 if they're given the transformName (or if changeIfSame is false, if they are given a different name).
 		<noSlot>false</noSlot>                                                           If true, this crewmember does not count as an actual crewmember in the crew manifest.
 		<crewSlots>1.0</crewSlots>                                                       Can set crewmembers to use one slot, multiple slots, fractional slots, or even no slots (this differs from noSlot in that your crew will still fully count as a crewmember, appear on the manifest, etc., just that they won't count towards your limit).
@@ -2559,6 +2570,8 @@ Syntax ->
 		                                                                                          a "removed" message. Hidden augments can be removed by giving the name "HIDDEN AUG_ID", replacing AUG_ID with the normal
 		                                                                                          augment's id.
 		<removeSystem player="true">systemName</removeSystem>									Removes a system from the player ship. If player attribute is false, removes the system from the enemy ship instead, if present. Applies to the player ship if no attribute is provided.
+		<shipLimit name="crew" op="add">2</shipLimit>                                          Player limits use set (default) or add with a signed change. Names: crew, systems, hull, reactor, crewPerPage.
+		<shipLimit name="systemLevel" system="shields">8</shipLimit>                           Use the internal system name and a supported upgrade level.
 		<variable name="varname" op="set" val="0" min="0" max="0" var="_var_req_"/>             Sets or changes a custom variable. Operation can be "set", "add", "mul", "div", "min", or "max".
 		                                                                                          Value can either be a fixed value (using val) or a random value (using min and max).
 		                                                                                          The "var" attribute lets you apply a variable or equipment req to another variable, instead of a constant.
@@ -3347,6 +3360,21 @@ Event example that uses custom colors
 <customChoiceColors enabled="false">
 	<syncResourceBoxColor>false</syncResourceBoxColor>
 </customChoiceColors>
+
+<!-- Event choice types. Copy this example out of the comment to enable it.
+     Use <choice type="3"> to select a type. Existing requirements still apply.
+     Types 0, 1 and 2 have fixed availability. Defining one overrides its legacy color.
+     See wiki/AEII-Choice-Types.md for the full syntax and test event.
+
+<choiceTypes>
+	<type color="#FFFFFF" valid="true">0</type>
+	<type color="#969696" valid="false">1</type>
+	<type color="#00C3FF" valid="true">2</type>
+	<type color="#FF5555" valid="true">3</type>
+	<type color="#55CC77" valid="true">4</type>
+	<type color="#AA3333" valid="false">5</type>
+</choiceTypes>
+-->
 
 <!--Custom Text Style
 You can apply custom text style in the particular part of a text.

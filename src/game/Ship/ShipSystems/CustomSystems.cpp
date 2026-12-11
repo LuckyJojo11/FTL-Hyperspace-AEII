@@ -3,6 +3,7 @@
 #include "TemporalSystem.h"
 #include "CustomOptions.h"
 #include "CustomShipSelect.h"
+#include "AEIIShipLimits.h"
 #include "CustomShips.h"
 #include "SystemBox_Extend.h"
 #include <boost/lexical_cast.hpp>
@@ -986,7 +987,9 @@ void ShipSystem::CompleteLoad(int fd)
     int maxPower = FileHelper::readInteger(fd);
     while (powerState.second < maxPower)
     {
+        const int previous = powerState.second;
         UpgradeSystem(1);
+        if (powerState.second <= previous) break;
     }
 
     SetBonusPower(0, 0);
@@ -1100,8 +1103,7 @@ HOOK_METHOD_PRIORITY(ShipManager, CanFitSystem, 9999, (int systemId) -> bool)
         }
     }
 
-    auto custom = CustomShipSelect::GetInstance();
-    int sysLimit = custom->GetDefinition(myBlueprint.blueprintName).systemLimit;
+    int sysLimit = AEIILimits::Systems(this);
 
     return count < sysLimit;
 }
@@ -1190,6 +1192,8 @@ HOOK_METHOD(ShipManager, AddSystem, (int systemId) -> int)
     const auto& systemInfos = myBlueprint.systemInfo;
     auto newSystemInfo = systemInfos.find(systemId);
     if (newSystemInfo == systemInfos.end()) return 0;
+    if (!loadingGame && AEIILimits::HasOverride(this, "systems")
+        && !ShipSystem::IsSubsystem(systemId) && !CanFitSystem(systemId)) return 0;
 
     int newPowerMax = 1;
     int replacedSystemId = SystemWillReplace(systemId);
@@ -1263,7 +1267,9 @@ HOOK_METHOD(ShipManager, AddSystem, (int systemId) -> int)
     }
 
     while (GetSystemPowerMax(systemId) < newPowerMax) {
+        int previous = GetSystemPowerMax(systemId);
         UpgradeSystem(systemId, 1);
+        if (GetSystemPowerMax(systemId) <= previous) break;
     }
 
     return ret;

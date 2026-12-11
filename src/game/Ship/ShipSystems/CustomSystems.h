@@ -15,6 +15,7 @@ public:
     };
     static void ParseSystemNode(rapidxml::xml_node<char>* node);
     static MindLevel& GetLevel(MindSystem* system);
+    static bool SupportsLevel(int level) { return level >= 0 && static_cast<size_t>(level) <= levels.size(); }
 
 private:
     static MindLevel defaultLevel;

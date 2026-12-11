@@ -1,5 +1,6 @@
 #pragma once
 #include "CustomColors.h"
+#include "AEIIChoiceTypes.h"
 #include "Resources.h"
 #include "helpers/PALMemoryProtection.h"
 #include "CustomOptions.h"
@@ -451,28 +452,34 @@ int FindColorFlag(const std::string &text)
 HOOK_METHOD(EventsParser, ProcessChoice, (EventTemplate *event, rapidxml::xml_node<char> *node, const std::string &eventName) -> void)
 {
     LOG_HOOK("HOOK_METHOD -> EventsParser::ProcessChoice -> Begin (CustomColors.cpp)\n")
-    if (!g_enableCustomChoiceColors || node->first_node("text")->first_attribute("color") == nullptr)
+    auto *text = node->first_node("text");
+    auto *color = text ? text->first_attribute("color") : nullptr;
+    if (!g_enableCustomChoiceColors || !color)
     {
         super(event, node, eventName);
         return;
     }
 
-    if (node->first_node("text")->first_attribute("id"))
+    rapidxml::xml_base<char> *value = text->first_attribute("id");
+    if (!value) value = text;
+
+    struct RestoreXmlValue
     {
-        std::string t = std::string(node->first_node("text")->first_attribute("id")->value());
-        t = t + EncodeChoicecColorName(node->first_node("text")->first_attribute("color")->value());
-        node->first_node("text")->first_attribute("id")->value(t.c_str());
-    }
-    else
-    {
-        std::string t = std::string(node->first_node("text")->value());
-        t = t + EncodeChoicecColorName(node->first_node("text")->first_attribute("color")->value());
-        node->first_node("text")->value(t.c_str());
-    }
+        rapidxml::xml_base<char> *value;
+        const char *original;
+        size_t length;
+        ~RestoreXmlValue() { value->value(original, length); }
+    };
+    const auto marked = std::string(value->value(), value->value_size()) + EncodeChoicecColorName(color->value());
+    const RestoreXmlValue restore{value, value->value(), value->value_size()};
+    value->value(marked.data(), marked.size());
     super(event, node, eventName);
+    //value->value(original, originalSize);
 }
 
 bool g_startRenderColorChoices = false;
+GL_Color g_currentChoiceColor;
+bool g_currentChoiceIsCostumColored = false;
 
 HOOK_METHOD(ChoiceBox, OnRender, () -> void)
 {
@@ -482,34 +489,55 @@ HOOK_METHOD(ChoiceBox, OnRender, () -> void)
     g_startRenderColorChoices = false;
 }
 
-GL_Color g_currentChoiceColor;
-bool g_currentChoiceIsCostumColored = false;
-
-HOOK_STATIC(freetype, easy_printAutoNewlines, (int fontSize, float x, float y, int line_length, const std::string &text) -> Pointf)
+// Apply the selected palette at the native print call, where FTL has already
+// prefixed the choice number. The same color reaches the full wrapped text.
+template<typename Print>
+static Pointf PrintChoiceText(const std::string &text, Print print)
 {
-    LOG_HOOK("HOOK_STATIC -> freetype::easy_printAutoNewlines -> Begin (CustomColors.cpp)\n")
-    if (!g_startRenderColorChoices) return super(fontSize, x, y, line_length, text);
+    const bool typedDialog = AEIIChoiceTypes::IsRenderingChoices();
+    if (!g_startRenderColorChoices && !typedDialog) return print(text);
+    if (typedDialog) g_currentChoiceIsCostumColored = false;
 
-    int pos = FindColorFlag(text);
-    if (pos == -1 || pos + 2 > text.length()) return super(fontSize, x, y, line_length, text);
-
+    std::string cleanText;
     GL_Color currentColor = CSurface::GL_GetColor();
-    GL_Color customColor = DecodeChoiceColorName(text.substr(pos + 2, text.length() - pos - 6), currentColor);
-    g_currentChoiceColor = customColor;
+    GL_Color choiceColor = currentColor;
+    bool overrideLegacy = false;
+    const bool typed = AEIIChoiceTypes::GetRenderColor(text, currentColor, cleanText, choiceColor, overrideLegacy);
+    const auto &printText = typed ? cleanText : text;
+
+    const int pos = g_startRenderColorChoices ? FindColorFlag(printText) : -1;
+    if (pos == -1 && !typed) return print(text);
+    if (pos != -1 && !overrideLegacy)
+    {
+        choiceColor = DecodeChoiceColorName(printText.substr(pos + 2, printText.size() - pos - 6), choiceColor);
+    }
+
+    g_currentChoiceColor = choiceColor;
     g_currentChoiceIsCostumColored = true;
-    CSurface::GL_SetColor(customColor);
-    return super(fontSize, x, y, line_length, text.substr(0, pos));
-    CSurface::GL_SetColor(currentColor);
+    CSurface::GL_SetColor(choiceColor);
+    const auto result = pos == -1 ? print(printText) : print(printText.substr(0, pos));
+    if (typed) CSurface::GL_SetColor(currentColor);
+    return result;
 }
 
-HOOK_STATIC(freetype, easy_measurePrintLines, (int fontSize, float x, float y, int line_length, const std::string &text) -> Pointf)
+HOOK_STATIC_PRIORITY(freetype, easy_printAutoNewlines, -1000, (int fontSize, float x, float y, int line_length, const std::string &text) -> Pointf)
 {
-    LOG_HOOK("HOOK_STATIC -> freetype::easy_measurePrintLines -> Begin (CustomColors.cpp)\n")
-    if (!g_startRenderColorChoices) return super(fontSize, x, y, line_length, text);
+    return PrintChoiceText(text, [=](const std::string &line) { return super(fontSize, x, y, line_length, line); });
+}
 
-    int pos = FindColorFlag(text);
-    if (pos == -1) return super(fontSize, x, y, line_length, text);
-    return super(fontSize, x, y, line_length, text.substr(0, pos));
+HOOK_STATIC_PRIORITY(freetype, easy_measurePrintLines, -1000, (int fontSize, float x, float y, int line_length, const std::string &text) -> Pointf)
+{
+    std::string cleanText;
+    const bool stripped = AEIIChoiceTypes::StripLayoutMarker(text, cleanText);
+    const auto &measureText = stripped ? cleanText : text;
+    const int pos = g_startRenderColorChoices ? FindColorFlag(measureText) : -1;
+    return super(fontSize, x, y, line_length, pos == -1 ? measureText : measureText.substr(0, pos));
+}
+
+HOOK_STATIC_PRIORITY(freetype, easy_measureWidth, -1000, (int fontSize, const std::string &text) -> int)
+{
+    std::string cleanText;
+    return super(fontSize, AEIIChoiceTypes::StripLayoutMarker(text, cleanText) ? cleanText : text);
 }
 
 bool g_transferColorChoiceFlag_from_ID_to_realText = false;
@@ -525,11 +553,12 @@ HOOK_METHOD(WorldManager, CreateChoiceBox, (LocationEvent *event) -> void)
 HOOK_METHOD(TextLibrary, GetText, (const std::string &name, const std::string &lang) -> std::string)
 {
     LOG_HOOK("HOOK_METHOD -> TextLibrary::GetText -> Begin (CustomColors.cpp)\n")
-    if (!g_transferColorChoiceFlag_from_ID_to_realText) return super(name, lang);
-
-    int pos = FindColorFlag(name);
-    if (pos == -1 || pos > name.length()) return super(name, lang);
-    return super(name.substr(0, pos), lang) + name.substr(pos);
+    std::string cleanName, marker;
+    const bool typed = AEIIChoiceTypes::SplitTextKey(name, cleanName, marker);
+    const auto &key = typed ? cleanName : name;
+    const int pos = g_transferColorChoiceFlag_from_ID_to_realText ? FindColorFlag(key) : -1;
+    if (pos == -1) return typed ? marker + super(key, lang) : super(key, lang);
+    return marker + super(key.substr(0, pos), lang) + key.substr(pos);
 }
 
 HOOK_METHOD(ChoiceBox, PrintResourceBox, (ResourceEvent *resources, int x, int y, GL_Color border, bool choice) -> ResourceBoxDesc)

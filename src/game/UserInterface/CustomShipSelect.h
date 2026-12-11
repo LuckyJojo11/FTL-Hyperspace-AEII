@@ -97,6 +97,8 @@ struct CustomShipDefinition
     ToggleValue<bool> forceAutomated;
 
     int crewLimit = 8;
+    int crewPerPage = 8;
+    bool hasCrewPerPage = false;
     int systemLimit = 8;
     int subsystemLimit = 4;
 
