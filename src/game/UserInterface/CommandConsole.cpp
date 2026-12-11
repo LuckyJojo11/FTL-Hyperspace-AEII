@@ -478,8 +478,10 @@ HOOK_METHOD(CommandGui, RunCommand, (std::string& command) -> void)
 
         // This is here instead of in CommandConsole::RunCommand because CommandGui has shipComplete
         if(boost::to_upper_copy(command) == "GOD")
+        {
             auto &power = PowerManager::GetPowerManager(0)->currentPower.second;
             power = std::max(power, AEIILimits::Reactor(shipComplete->shipManager));
+        }
     }
 }
 
