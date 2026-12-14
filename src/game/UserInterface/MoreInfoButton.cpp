@@ -1,8 +1,24 @@
 #include "MoreInfoButton.h"
+#include "AEIIHudLayout.h"
 #include "CustomOptions.h"
 #include <boost/algorithm/string.hpp>
 
 static Button* moreInfoButton;
+
+namespace
+{
+    AEIIHud::Offset MoreInfoOffset()
+    {
+        const auto group = AEIIHud::GetOffset("buttons.bottomRight");
+        const auto button = AEIIHud::GetOffset("buttons.hyperspace");
+        return {group.x + button.x, group.y + button.y};
+    }
+
+    bool MoreInfoAvailable(CommandGui &gui)
+    {
+        return moreInfoButton && !gui.menuBox.bOpen && !gui.optionsBox.bOpen && !gui.gameOverScreen.bOpen;
+    }
+}
 
 HOOK_METHOD(CommandGui, OnInit, () -> void)
 {
@@ -20,7 +36,13 @@ HOOK_METHOD(ShipStatus, OnRender, () -> void)
     LOG_HOOK("HOOK_METHOD -> ShipStatus::OnRender -> Begin (MoreInfoButton.cpp)\n")
     super();
     if (moreInfoButton)
-    moreInfoButton->OnRender();
+    {
+        const auto r = moreInfoButton->hitbox;
+        const AEIIHud::Bounds bounds{r.x, r.y, r.w, r.h};
+        const AEIIHud::RenderScope group("buttons.bottomRight", bounds);
+        const AEIIHud::RenderScope button("buttons.hyperspace", bounds);
+        moreInfoButton->OnRender();
+    }
 }
 
 HOOK_METHOD(CommandGui, OnLoop, () -> void)
@@ -77,9 +99,10 @@ HOOK_METHOD(CommandGui, MouseMove, (int mX, int mY) -> void)
     LOG_HOOK("HOOK_METHOD -> CommandGui::MouseMove -> Begin (MoreInfoButton.cpp)\n")
     super(mX, mY);
 
-    if (moreInfoButton && !this->menuBox.bOpen && !this->optionsBox.bOpen && !this->gameOverScreen.bOpen)
+    if (MoreInfoAvailable(*this))
     {
-        moreInfoButton->MouseMove(mX, mY, false);
+        const auto offset = MoreInfoOffset();
+        moreInfoButton->MouseMove(mX - offset.x, mY - offset.y, false);
         if (moreInfoButton->bActive && moreInfoButton->bHover)
         {
             std::string tooltip = G_->GetTextLibrary()->GetText("tooltip_more_info");
@@ -94,13 +117,20 @@ HOOK_METHOD(CommandGui, MouseMove, (int mX, int mY) -> void)
 HOOK_METHOD(CommandGui, LButtonDown, (int mX, int mY, bool shiftHeld) -> void)
 {
     LOG_HOOK("HOOK_METHOD -> CommandGui::LButtonDown -> Begin (MoreInfoButton.cpp)\n")
-    super(mX, mY, shiftHeld);
-
-    if (moreInfoButton && moreInfoButton->bActive && moreInfoButton->bHover)
+    const auto offset = MoreInfoOffset();
+    const bool moved = !(offset == AEIIHud::Offset{});
+    if (!moved) super(mX, mY, shiftHeld);
+    if (MoreInfoAvailable(*this))
     {
-        auto custom = CustomOptionsManager::GetInstance();
-        custom->altMode = !custom->altMode;
-        custom->altModeChanged = true;
-        G_->GetSoundControl()->PlaySoundMix(custom->altMode ? "moreInfoOn" : "moreInfoOff", -1.f, false);
+        if (moved) moreInfoButton->MouseMove(mX - offset.x, mY - offset.y, true);
+        if (moreInfoButton->bActive && moreInfoButton->bHover)
+        {
+            auto custom = CustomOptionsManager::GetInstance();
+            custom->altMode = !custom->altMode;
+            custom->altModeChanged = true;
+            G_->GetSoundControl()->PlaySoundMix(custom->altMode ? "moreInfoOn" : "moreInfoOff", -1.f, false);
+            return;
+        }
     }
+    if (moved) super(mX, mY, shiftHeld);
 }

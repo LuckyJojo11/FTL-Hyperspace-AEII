@@ -1,3 +1,4 @@
+#include "AEIIHudLayout.h"
 #include "HullNumbers.h"
 #include <boost/lexical_cast.hpp>
 
@@ -242,6 +243,7 @@ HOOK_METHOD(CombatControl, RenderTarget, () -> void)
     super();
     g_overrideHullBar = false;
 
+    const AEIIHud::RenderScope status("enemy.status");
     HullBars *HBManager = HullBars::GetInstance();
     int barWidth = boss_visual ? HBManager->barWidthBoss : HBManager->barWidth;
     if(HBManager->enabledType == 1 && this->GetCurrentTarget()->ship.hullIntegrity.first > barWidth)
@@ -355,35 +357,60 @@ HOOK_METHOD(CachedImage, SetPartial, (float x_start, float y_start, float x_size
     super(x_start, y_start, x_size, y_size);
 }
 
+namespace
+{
+    template <class Warning>
+    void DrawStatusWarning(Warning *warning, const char *id, int originX, int originY)
+    {
+        if (!warning) return;
+        if (warning->tracker.running && !warning->tracker.done)
+            AEIIHud::Record(id, {originX + warning->position.x - 75, originY + warning->position.y, 150, 34});
+        const AEIIHud::RenderScope scope(id);
+        warning->OnRender();
+    }
+
+    void DrawResources(ShipStatus &status, bool text)
+    {
+        const AEIIHud::RenderScope scope("resources", AEIIHud::ResourceBounds(status));
+        status.RenderResources(text);
+    }
+}
+
 HOOK_METHOD_PRIORITY(ShipStatus, OnRender, 9999, () -> void)
 {
     LOG_HOOK("HOOK_METHOD_PRIORITY -> ShipStatus::OnRender -> Begin (HullNumbers.cpp)\n")
     // Rewritten to reverse inlining for Linux binary.
 
+    const AEIIHud::RenderScope layout("ship.status", {location.x, location.y, 210, 115});
     CSurface::GL_PushMatrix();
     CSurface::GL_Translate(static_cast<float>(this->location.x), static_cast<float>(this->location.y));
     this->RenderHealth(false);
     this->RenderShields(false);
     this->RenderEvadeOxygen(false);
-    this->RenderResources(false);
+    DrawResources(*this, false);
     this->RenderHealth(true);
     this->RenderEvadeOxygen(true);
-    this->RenderResources(true);
-    this->hullMessage->OnRender();
+    DrawResources(*this, true);
+    DrawStatusWarning(this->hullMessage, "warnings.hull", location.x, location.y);
+    int warningX = location.x + intruderPos.x;
+    int warningY = location.y + intruderShift.y + intruderPos.x;
     if (!this->bBossFight)
     {
         if (!this->bEnemyShip)
         {
             CSurface::GL_Translate(static_cast<float>(this->noShipShift.x), static_cast<float>(this->noShipShift.y));
+            warningX += noShipShift.x;
+            warningY += noShipShift.y;
         }
     }
     else
     {
         CSurface::GL_Translate(-120.f,0.f);
+        warningX -= 120;
     }
     CSurface::GL_Translate(0.f,static_cast<float>(this->intruderShift.y));
     CSurface::GL_Translate(static_cast<float>(this->intruderPos.x), static_cast<float>(this->intruderPos.x));
-    this->boardingMessage->OnRender();
+    DrawStatusWarning(this->boardingMessage, "warnings.intruder", warningX, warningY);
     CSurface::GL_PopMatrix();
 }
 
@@ -507,6 +534,7 @@ HOOK_METHOD_PRIORITY(ShipStatus, OnRender, 9999, () -> void)
 
     // Rewritten to fix the HP bar color not being based off percent but instead 10HP steps.
 
+    const AEIIHud::RenderScope layout("ship.status", {location.x, location.y, 210, 115});
     CSurface::GL_PushMatrix();
     CSurface::GL_Translate(static_cast<float>(this->location.x), static_cast<float>(this->location.y));
 
@@ -651,43 +679,47 @@ HOOK_METHOD_PRIORITY(ShipStatus, OnRender, 9999, () -> void)
     }
 
     // Render oxygen warning
-    this->oxygenMessage->OnRender();
+    DrawStatusWarning(this->oxygenMessage, "warnings.oxygen", location.x, location.y);
 
     // Render fuel, missiles, drones, and scrap icons
-    if (this->ship->fuel_count < 4)
     {
-        CSurface::GL_RenderPrimitive(this->fuelIcon_red);
-    }
-    else
-    {
-        CSurface::GL_RenderPrimitive(this->fuelIcon);
-    }
+        const AEIIHud::RenderScope resources("resources", AEIIHud::ResourceBounds(*this));
+        if (this->ship->fuel_count < 4)
+        {
+            CSurface::GL_RenderPrimitive(this->fuelIcon_red);
+        }
+        else
+        {
+            CSurface::GL_RenderPrimitive(this->fuelIcon);
+        }
 
-    if (this->ship->GetMissileCount() < 1)
-    {
-        CSurface::GL_RenderPrimitive(this->missilesIcon_red);
-    }
-    else
-    {
-        CSurface::GL_RenderPrimitive(this->missilesIcon);
-    }
+        if (this->ship->GetMissileCount() < 1)
+        {
+            CSurface::GL_RenderPrimitive(this->missilesIcon_red);
+        }
+        else
+        {
+            CSurface::GL_RenderPrimitive(this->missilesIcon);
+        }
 
-    if (this->ship->GetDroneCount() < 1)
-    {
-        CSurface::GL_RenderPrimitive(this->dronesIcon_red);
-    }
-    else
-    {
-        CSurface::GL_RenderPrimitive(this->dronesIcon);
-    }
+        if (this->ship->GetDroneCount() < 1)
+        {
+            CSurface::GL_RenderPrimitive(this->dronesIcon_red);
+        }
+        else
+        {
+            CSurface::GL_RenderPrimitive(this->dronesIcon);
+        }
 
-    if (!this->noMoneyTracker.running || this->flashTracker.Progress(-1.f) > 0.5f)
-    {
-        CSurface::GL_RenderPrimitive(this->scrapIcon);
-    }
-    else
-    {
-        CSurface::GL_RenderPrimitive(this->scrapIcon_red);
+        if (!this->noMoneyTracker.running || this->flashTracker.Progress(-1.f) > 0.5f)
+        {
+            CSurface::GL_RenderPrimitive(this->scrapIcon);
+        }
+        else
+        {
+            CSurface::GL_RenderPrimitive(this->scrapIcon_red);
+        }
+
     }
 
     // Render hull text
@@ -696,10 +728,12 @@ HOOK_METHOD_PRIORITY(ShipStatus, OnRender, 9999, () -> void)
 
     // Render evade and oxygen details
     this->RenderEvadeOxygen(true);
-    this->RenderResources(true);
+    DrawResources(*this, true);
 
     // Render hull warning if critically low
-    this->hullMessage->OnRender();
+    DrawStatusWarning(this->hullMessage, "warnings.hull", location.x, location.y);
+    int warningX = location.x + intruderPos.x;
+    int warningY = location.y + intruderShift.y + intruderPos.y;
 
     if (!this->bBossFight)
     {
@@ -715,7 +749,13 @@ HOOK_METHOD_PRIORITY(ShipStatus, OnRender, 9999, () -> void)
 
     CSurface::GL_Translate(0.f, static_cast<float>(this->intruderShift.y));
     CSurface::GL_Translate(static_cast<float>(this->intruderPos.x), static_cast<float>(this->intruderPos.y));
-    this->boardingMessage->OnRender();
+    if (bBossFight) warningX -= 120;
+    else if (!bEnemyShip)
+    {
+        warningX += noShipShift.x;
+        warningY += noShipShift.y;
+    }
+    DrawStatusWarning(this->boardingMessage, "warnings.intruder", warningX, warningY);
 
     CSurface::GL_PopMatrix();
 }

@@ -1,4 +1,7 @@
 #include "rapidxml.hpp"
+#include "AEIIHudLayout.h"
+#include "CustomCrewManifest.h"
+#include "RenderReactorBar.h"
 #include "Resources.h"
 #include "CustomOptions.h"
 
@@ -279,6 +282,10 @@ void Global::PreInitializeResources(ResourceControl *resources)
             }
         }
 
+        AEIIHud::Configure(resources, parentNode);
+        AEIIHud::ConfigureReactorDisplay(parentNode);
+
+        CustomCrewManifest::ParseCrewPage(parentNode);
         // Read the custom events.
         {
             auto customEventParser = CustomEventsParser::GetInstance();

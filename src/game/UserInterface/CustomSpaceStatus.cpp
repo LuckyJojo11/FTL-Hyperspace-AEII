@@ -90,7 +90,13 @@ HOOK_METHOD(SpaceStatus, OnRender, () -> void)
 
     if (idx >= 0)
     {
-        incomingFire->OnRender();
+        {
+            const auto &p = incomingFire->position;
+            if (incomingFire->tracker.running && !incomingFire->tracker.done)
+                AEIIHud::Record("warnings.incoming", {p.x - 85, p.y, 170, 35});
+            const AEIIHud::RenderScope warning("warnings.incoming");
+            incomingFire->OnRender();
+        }
         if (g_hazards.empty())
         {
             G_->getLuaContext()->getLibScript()->call_on_render_event_post_callbacks(RenderEvents::SPACE_STATUS, std::abs(idx), 0);
@@ -238,3 +244,4 @@ HOOK_METHOD_PRIORITY(SpaceStatus, MouseMove, 9999, (int mX, int mY) -> void)
 
     G_->GetMouseControl()->LoadTooltip(tip);
 }
+#include "AEIIHudLayout.h"

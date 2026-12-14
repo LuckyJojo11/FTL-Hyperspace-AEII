@@ -1,4 +1,5 @@
 #include "CustomCommandGui.h"
+#include "AEIIHudLayout.h"
 #include "CustomOptions.h"
 #include "AEIILimitRules.h"
 #include "AEIIShipLimits.h"
@@ -74,6 +75,9 @@ void CustomCommandGui::LButtonDown(int mX, int mY, bool shiftHeld)
 HOOK_METHOD(CrewControl, RButton, (int mX, int mY, bool shiftHeld) -> void)
 {
     LOG_HOOK("HOOK_METHOD -> CrewControl::RButton -> Begin (CustomCommandGui.cpp)\n")
+    const auto offset = AEIIHud::GetOffset("crew");
+    mX -= offset.x;
+    mY -= offset.y;
     super(mX, mY, shiftHeld);
     for (auto box : crewBoxes)
     {
@@ -87,6 +91,9 @@ HOOK_METHOD(CrewControl, RButton, (int mX, int mY, bool shiftHeld) -> void)
 HOOK_METHOD(CrewControl, MouseMove, (int mX, int mY, int wX, int wY) -> void)
 {
     LOG_HOOK("HOOK_METHOD -> CrewControl::MouseMove -> Begin (CustomCommandGui.cpp)\n")
+    const auto offset = AEIIHud::GetOffset("crew");
+    mX -= offset.x;
+    mY -= offset.y;
     super(mX, mY, wX, wY);
 
     CrewMember *draggingCrewMember = CustomCommandGui::GetInstance()->draggingCrewMember;
@@ -127,7 +134,9 @@ HOOK_METHOD(CrewBox, OnRender, () -> void)
     {
         MouseControl *mouseControl = G_->GetMouseControl();
         CSurface::GL_PushMatrix();
-        CSurface::GL_Translate(mouseControl->position.x - box.x - box.w/2, mouseControl->position.y - box.y - box.h/2);
+        const auto offset = AEIIHud::Translation();
+        CSurface::GL_Translate(mouseControl->position.x - box.x - box.w/2 - offset.x,
+            mouseControl->position.y - box.y - box.h/2 - offset.y);
         mouseHover = false;
         super();
         CSurface::GL_PopMatrix();
@@ -145,7 +154,9 @@ HOOK_METHOD(CrewBox, RenderIcon, () -> void)
     {
         MouseControl *mouseControl = G_->GetMouseControl();
         CSurface::GL_PushMatrix();
-        CSurface::GL_Translate(mouseControl->position.x - box.x - box.w/2, mouseControl->position.y - box.y - box.h/2);
+        const auto offset = AEIIHud::Translation();
+        CSurface::GL_Translate(mouseControl->position.x - box.x - box.w/2 - offset.x,
+            mouseControl->position.y - box.y - box.h/2 - offset.y);
         mouseHover = false;
         super();
         CSurface::GL_PopMatrix();
@@ -163,7 +174,9 @@ HOOK_METHOD(CrewBox, RenderLabels, () -> void)
     {
         MouseControl *mouseControl = G_->GetMouseControl();
         CSurface::GL_PushMatrix();
-        CSurface::GL_Translate(mouseControl->position.x - box.x - box.w/2, mouseControl->position.y - box.y - box.h/2);
+        const auto offset = AEIIHud::Translation();
+        CSurface::GL_Translate(mouseControl->position.x - box.x - box.w/2 - offset.x,
+            mouseControl->position.y - box.y - box.h/2 - offset.y);
         mouseHover = false;
         super();
         CSurface::GL_PopMatrix();
@@ -181,7 +194,9 @@ HOOK_METHOD(CrewBox, RenderCloneDying, () -> void)
     {
         MouseControl *mouseControl = G_->GetMouseControl();
         CSurface::GL_PushMatrix();
-        CSurface::GL_Translate(mouseControl->position.x - box.x - box.w/2, mouseControl->position.y - box.y - box.h/2);
+        const auto offset = AEIIHud::Translation();
+        CSurface::GL_Translate(mouseControl->position.x - box.x - box.w/2 - offset.x,
+            mouseControl->position.y - box.y - box.h/2 - offset.y);
         mouseHover = false;
         super();
         CSurface::GL_PopMatrix();
@@ -199,7 +214,9 @@ HOOK_METHOD(CrewBox, OnRenderSkillLevel, () -> void)
     {
         MouseControl *mouseControl = G_->GetMouseControl();
         CSurface::GL_PushMatrix();
-        CSurface::GL_Translate(mouseControl->position.x - box.x - box.w/2, mouseControl->position.y - box.y - box.h/2);
+        const auto offset = AEIIHud::Translation();
+        CSurface::GL_Translate(mouseControl->position.x - box.x - box.w/2 - offset.x,
+            mouseControl->position.y - box.y - box.h/2 - offset.y);
         mouseHover = false;
         super();
         CSurface::GL_PopMatrix();
@@ -213,6 +230,7 @@ HOOK_METHOD(CrewBox, OnRenderSkillLevel, () -> void)
 HOOK_METHOD(CrewControl, OnRender, () -> void)
 {
     LOG_HOOK("HOOK_METHOD -> CrewControl::OnRender -> Begin (CustomCommandGui.cpp)\n")
+    const AEIIHud::RenderScope layout("crew", {10, 140, 123, 32 + 30 * static_cast<int>(crewBoxes.size())});
     int crewCount = G_->GetCrewFactory()->GetCrewCount(0);
 
     if (crewCount == 0)
@@ -348,7 +366,8 @@ HOOK_METHOD(CommandGui, MouseMove, (int mX, int mY) -> void)
     LOG_HOOK("HOOK_METHOD -> CommandGui::MouseMove -> Begin (CustomCommandGui.cpp)\n")
     super(mX, mY);
 
-    CustomCommandGui::GetInstance()->MouseMove(mX, mY);
+    const auto offset = AEIIHud::GetOffset("crew");
+    CustomCommandGui::GetInstance()->MouseMove(mX - offset.x, mY - offset.y);
 
 }
 HOOK_METHOD(CommandGui, LButtonDown, (int mX, int mY, bool shiftHeld) -> void)
@@ -356,7 +375,8 @@ HOOK_METHOD(CommandGui, LButtonDown, (int mX, int mY, bool shiftHeld) -> void)
     LOG_HOOK("HOOK_METHOD -> CommandGui::LButtonDown -> Begin (CustomCommandGui.cpp)\n")
     super(mX, mY, shiftHeld);
 
-    CustomCommandGui::GetInstance()->LButtonDown(mX, mY, shiftHeld);
+    const auto offset = AEIIHud::GetOffset("crew");
+    CustomCommandGui::GetInstance()->LButtonDown(mX - offset.x, mY - offset.y, shiftHeld);
 }
 
 HOOK_METHOD(CommandGui, constructor, () -> void)

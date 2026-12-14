@@ -1,3 +1,4 @@
+#include "AEIIHudLayout.h"
 #include "CustomWeapons.h"
 #include "CustomOptions.h"
 #include "CustomDamage.h"
@@ -531,6 +532,8 @@ HOOK_METHOD(WeaponControl, LinkShip, (ShipManager *ship) -> void)
 HOOK_METHOD(WeaponControl, OnRender, (bool unk) -> void)
 {
     LOG_HOOK("HOOK_METHOD -> WeaponControl::OnRender -> Begin (CustomWeapons.cpp)\n")
+    const AEIIHud::RenderScope layout("systems",
+        {location.x, location.y, 97 * static_cast<int>(boxes.size()), 90});
     super(unk);
 
     if (this->shipManager->myBlueprint.weaponSlots <= 2 && this->shipManager->myBlueprint.weaponSlots > 0 && this->shipManager->HasSystem(3))
@@ -538,6 +541,8 @@ HOOK_METHOD(WeaponControl, OnRender, (bool unk) -> void)
         smallAutoFireButton->hitbox.x = this->location.x + 97 * this->shipManager->myBlueprint.weaponSlots - 10;
         smallAutoFireButton->hitbox.y = this->location.y + 61;
 
+        const auto hit = smallAutoFireButton->hitbox;
+        const AEIIHud::RenderScope scope("buttons.autofire", {hit.x, hit.y, hit.w, hit.h});
         CSurface::GL_PushMatrix();
         CSurface::GL_Translate(this->location.x + 97 * this->shipManager->myBlueprint.weaponSlots - 10, this->location.y + 61, 0.0);
         smallAutoFireButton->OnRender();
@@ -548,11 +553,15 @@ HOOK_METHOD(WeaponControl, OnRender, (bool unk) -> void)
 HOOK_METHOD(WeaponControl, MouseMove, (int x, int y) -> void)
 {
     LOG_HOOK("HOOK_METHOD -> WeaponControl::MouseMove -> Begin (CustomWeapons.cpp)\n")
+    const auto layout = AEIIHud::GetOffset("systems");
+    x -= layout.x;
+    y -= layout.y;
     super(x, y);
 
     if (this->shipManager->myBlueprint.weaponSlots <= 2 && this->shipManager->myBlueprint.weaponSlots > 0 && this->shipManager->HasSystem(3) && !Dragging())
     {
-        smallAutoFireButton->MouseMove(x, y, false);
+        const auto offset = AEIIHud::GetOffset("buttons.autofire");
+        smallAutoFireButton->MouseMove(x - offset.x, y - offset.y, false);
         if(smallAutoFireButton->bHover){
             smallAutoFireButton->bRenderOff = false;
             smallAutoFireButton->bRenderSelected = true;
@@ -581,6 +590,9 @@ HOOK_METHOD(WeaponControl, MouseMove, (int x, int y) -> void)
 HOOK_METHOD(WeaponControl, LButton, (int x, int y, bool holdingShift) -> bool)
 {
     LOG_HOOK("HOOK_METHOD -> WeaponControl::LButton -> Begin (CustomWeapons.cpp)\n")
+    const auto layout = AEIIHud::GetOffset("systems");
+    x -= layout.x;
+    y -= layout.y;
     bool ret = super(x, y, holdingShift);
 
     if (this->shipManager->myBlueprint.weaponSlots <= 2 && this->shipManager->myBlueprint.weaponSlots > 0 && this->shipManager->HasSystem(3))

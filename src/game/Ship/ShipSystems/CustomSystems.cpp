@@ -1,4 +1,6 @@
 #include "CustomSystems.h"
+#include "RenderReactorBar.h"
+#include "AEIIHudLayout.h"
 #include "FTLGame.h"
 #include "TemporalSystem.h"
 #include "CustomOptions.h"
@@ -820,6 +822,23 @@ HOOK_METHOD_PRIORITY(SystemControl, CreateSystemBoxes, 9999, () -> void)
 HOOK_METHOD_PRIORITY(SystemControl, OnRender, 9999, (bool front) -> void)
 {
     LOG_HOOK("HOOK_METHOD_PRIORITY -> SystemControl::OnRender -> Begin (CustomSystems.cpp)\n")
+    if (AEIIHud::Editing())
+    {
+        const auto offset = AEIIHud::GetOffset("systems");
+        const int reactorTop = systemPowerPosition.y - 9 * AEIIHud::VisibleReactorBars();
+        AEIIHud::Record("systems", {position.x + systemPowerPosition.x, position.y + reactorTop, 60,
+            systemPowerPosition.y - reactorTop + 40});
+        for (auto box : sysBoxes)
+        {
+            if (!box || !box->pSystem) continue;
+            const int height = 50 + 8 * std::max(0, box->pSystem->powerState.second);
+            const AEIIHud::Bounds bounds{position.x + box->location.x, position.y + box->location.y - height + 40, 42, height};
+            AEIIHud::Record("systems", bounds);
+            if (!box->pSystem->bNeedsPower)
+                AEIIHud::RecordSubsystem({bounds.x + offset.x, bounds.y + offset.y, bounds.w, bounds.h});
+        }
+    }
+    const AEIIHud::RenderScope layout("systems");
     CSurface::GL_PushMatrix();
     CSurface::GL_Translate(position.x, position.y);
     if (!front)

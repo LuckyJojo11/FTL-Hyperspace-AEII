@@ -1,5 +1,6 @@
 #pragma once
 #include "Global.h"
+#include "rapidxml.hpp"
 #include <array>
 #include <algorithm>
 #include <boost/algorithm/string/predicate.hpp>
@@ -28,6 +29,7 @@ public:
     void MouseUp(int mX, int mY);
     void MouseMove(int mX, int mY);
     void OnScrollWheel(float direction);
+    static void ParseCrewPage(rapidxml::xml_node<char> *root);
 
     int GetEffectiveCrewLimit(ShipManager *ship);
     bool IsOverCrewBox(CrewEquipBox *box)
@@ -49,6 +51,8 @@ private:
 
     int currentPage = 0;
     int crewLimit = -1;
+    int displayedCrewSlots = 0;
+    float crewCardScale = 1.f;
 
     CrewMember *draggingCrewMember = nullptr;
 

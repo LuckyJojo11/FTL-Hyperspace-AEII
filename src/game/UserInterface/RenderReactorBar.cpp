@@ -1,5 +1,7 @@
 #include "RenderReactorBar.h"
+#include "AEIIHudLayoutData.h"
 #include "SystemBox_Extend.h"
+#include <algorithm>
 
 static GL_Primitive *droneN = nullptr;
 static int droneN_n = -1;
@@ -11,6 +13,28 @@ static GL_Primitive* customWire_connector_cap = nullptr;
 
 const Point CUSTOM_WIRE_UI_OFFSET(31, 31);;
 
+namespace
+{
+    int visibleReactorBars = AEIIHud::defaultReactorBars;
+}
+
+int AEIIHud::VisibleReactorBars()
+{
+    return visibleReactorBars;
+}
+
+void AEIIHud::ConfigureReactorDisplay(rapidxml::xml_node<char> *root)
+{
+    visibleReactorBars = defaultReactorBars;
+    for (auto node = root->first_node("reactorDisplay"); node; node = node->next_sibling("reactorDisplay"))
+    {
+        const auto bars = node->first_attribute("maxBars");
+        int value;
+        if (bars && ParseOffset(bars->value(), value) && value >= 1 && value <= maxReactorBars)
+            visibleReactorBars = value;
+        else hs_log_file("[AEII HUD] reactorDisplay maxBars must be between 1 and %d.\n", maxReactorBars);
+    }
+}
 
 HOOK_METHOD(SystemControl, RenderPowerBar, () -> void)
 {
@@ -20,8 +44,9 @@ HOOK_METHOD(SystemControl, RenderPowerBar, () -> void)
     int reactorLevel = playerPowerManager->GetMaxPower();
     int powerBarCount = availablePower + playerPowerManager->batteryPower.second - playerPowerManager->batteryPower.first;
     int maxPower = playerPowerManager->currentPower.second + playerPowerManager->batteryPower.second;
-    int unusedPower = powerBarCount - (maxPower - (reactorLevel + playerPowerManager->batteryPower.second));
-    int displayLevel = (maxPower > 29) ? 27 : 29;
+    const int unusedPower = std::max(0, powerBarCount - (maxPower - (reactorLevel + playerPowerManager->batteryPower.second)));
+    // Previous logic used 29 visible bars and dropped to 27 on overflow.
+    const int displayLevel = AEIIHud::VisibleReactorBars();
 
     float greyOpacity = 0.5;
     int batteryEffPower = playerPowerManager->batteryPower.second - playerPowerManager->batteryPower.first;
@@ -94,11 +119,11 @@ HOOK_METHOD(SystemControl, RenderPowerBar, () -> void)
     if(unusedPower){
         int unusedMaskY = (unusedPower > displayLevel) ? (-9 * displayLevel) : (-9 * unusedPower);
         CSurface::GL_SetStencilMode(STENCIL_SET, 1, 1);
-        CSurface::GL_Translate(0, (-9 * unusedPower), 0);
+        CSurface::GL_Translate(0, unusedMaskY, 0);
         CSurface::GL_RenderPrimitive(wiresMask);
 
         int unusedImageY = (unusedPower > displayLevel) ? (9 * displayLevel) : (9 * unusedPower);
-        CSurface::GL_Translate(0, (9 * unusedPower), 0);
+        CSurface::GL_Translate(0, unusedImageY, 0);
         CSurface::GL_SetStencilMode(STENCIL_USE, 0, 1);
         CSurface::GL_RenderPrimitive(wiresImage);
     }
@@ -284,18 +309,13 @@ HOOK_METHOD(SystemControl, RenderPowerBar, () -> void)
 
     CSurface::GL_PopMatrix();
 
-    if(maxPower > 29){
-        std::stringstream reactorStream;
-        if(unusedPower > 27) {
-            CSurface::GL_SetColor(COLOR_GREEN);
-            int overflow = unusedPower - 27;
-            reactorStream << "+" << overflow;
-            freetype::easy_printCenter(62, 26, 48, reactorStream.str());
-        } else {
-            CSurface::GL_SetColor(COLOR_WHITE);
-            reactorStream << "+";
-            freetype::easy_printCenter(62, 26, 48, reactorStream.str());
-        }
+    const int overflow = AEIIHud::ReactorOverflow(maxPower, displayLevel);
+    if (overflow > 0)
+    {
+        // Keep the original label placement and the available-power colour.
+        // The previous renderer printed a bare '+' when all excess bars were used.
+        CSurface::GL_SetColor(unusedPower > displayLevel ? powerBarColourOn : COLOR_WHITE);
+        freetype::easy_printCenter(62, 26, 48, "+" + std::to_string(overflow));
     }
 
     if(!notEnoughPower->tracker.done && notEnoughPower->tracker.running){

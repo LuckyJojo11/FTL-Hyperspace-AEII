@@ -1,0 +1,35 @@
+Previous HUD behavior retained for reference. This file is outside the build.
+
+src/game/UserInterface/RenderReactorBar.cpp
+
+    int displayLevel = (maxPower > 29) ? 27 : 29;
+
+    if(maxPower > 29){
+        std::stringstream reactorStream;
+        if(unusedPower > 27) {
+            CSurface::GL_SetColor(COLOR_GREEN);
+            int overflow = unusedPower - 27;
+            reactorStream << "+" << overflow;
+            freetype::easy_printCenter(62, 26, 48, reactorStream.str());
+        } else {
+            CSurface::GL_SetColor(COLOR_WHITE);
+            reactorStream << "+";
+            freetype::easy_printCenter(62, 26, 48, reactorStream.str());
+        }
+    }
+
+src/game/UserInterface/MoreInfoButton.cpp
+
+HOOK_METHOD(CommandGui, LButtonDown, (int mX, int mY, bool shiftHeld) -> void)
+{
+    LOG_HOOK("HOOK_METHOD -> CommandGui::LButtonDown -> Begin (MoreInfoButton.cpp)\n")
+    super(mX, mY, shiftHeld);
+
+    if (moreInfoButton && moreInfoButton->bActive && moreInfoButton->bHover)
+    {
+        auto custom = CustomOptionsManager::GetInstance();
+        custom->altMode = !custom->altMode;
+        custom->altModeChanged = true;
+        G_->GetSoundControl()->PlaySoundMix(custom->altMode ? "moreInfoOn" : "moreInfoOff", -1.f, false);
+    }
+}

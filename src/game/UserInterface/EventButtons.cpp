@@ -1,3 +1,4 @@
+#include "AEIIHudLayout.h"
 #include "EventButtons.h"
 #include "CustomEvents.h"
 #include "Resources.h"
@@ -359,13 +360,22 @@ HOOK_METHOD(ShipStatus, OnLoop, () -> void)
 HOOK_METHOD(FTLButton, OnRender, () -> void)
 {
     LOG_HOOK("HOOK_METHOD -> FTLButton::OnRender -> Begin (EventButtons.cpp)\n")
-    super();
+    {
+        const AEIIHud::RenderScope scope("buttons.jump", {hitbox.x, hitbox.y, hitbox.w, hitbox.h});
+        super();
+    }
 
     auto &customButtons = EventButtonManager::instance->buttons;
     for (EventButton &button : customButtons)
     {
         if (!button.button->bActive && button.def->hideInactive) continue;
-        button.button->OnRender();
+        const auto bounds = button.button->hitbox;
+        if (button.button->position.x >= 1000 && button.button->position.y >= 580)
+        {
+            const AEIIHud::RenderScope scope("buttons.bottomRight", {bounds.x, bounds.y, bounds.w, bounds.h});
+            button.button->OnRender();
+        }
+        else button.button->OnRender();
     }
 }
 
@@ -376,7 +386,10 @@ HOOK_METHOD(FTLButton, MouseMove, (int mX, int mY, bool silent) -> void)
 
     for (EventButton &button : EventButtonManager::instance->buttons)
     {
-        button.button->MouseMove(mX, mY, silent);
+        const auto pos = button.button->position;
+        const auto offset = pos.x >= 1000 && pos.y >= 580
+            ? AEIIHud::GetOffset("buttons.bottomRight") : AEIIHud::Offset{};
+        button.button->MouseMove(mX - offset.x, mY - offset.y, silent);
         if (button.button->bHover)
         {
             G_->GetWorld()->commandGui->shipStatus.currentHover = -1;

@@ -564,6 +564,23 @@ SQUISHY            Place a message on screen corner        Usage: SQUISHY <some 
 
 <console enabled="true" invertCaps="true"/>
 
+<!-- AEII HUD Layout Editor
+     HUDEDITOR opens the editor. Press the configured console hotkey again for the editor menu.
+     HUDLAYOUT LIST, HUDLAYOUT name, HUDLAYOUT VANILLA, HUDLAYOUT RELOAD
+     Layout files load from data/ in the patched game resources.
+     The following settings are optional and can also be added by hyperspace.xml.append.
+
+<hudLayouts default="AEII">
+    <layout name="AEII" file="hud.json"/>
+    <layout name="Compact" file="hud_compact.json"/>
+</hudLayouts>
+<reactorDisplay maxBars="10"/>
+<crewPage spacingX="20" spacingY="30" paddingX="0" paddingY="0">4+4+4</crewPage>
+
+     The reactor default is 25 visible bars. crewPage refers to the ship-menu manifest.
+     The flight HUD uses the independent crewPerPage setting.
+-->
+
 <!-- Custom Victory Achievements
 
 Allows for tracking of different types of victories for mods which use custom victory conditions. Custom victory achievements will be generated for all player ships.

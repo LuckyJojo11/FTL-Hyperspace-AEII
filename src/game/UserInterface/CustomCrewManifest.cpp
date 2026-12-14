@@ -1,4 +1,6 @@
 #include "CustomCrewManifest.h"
+#include "AEIICrewPage.h"
+#include "AEIIHudLayoutData.h"
 #include "CustomOptions.h"
 #include "CustomShipSelect.h"
 #include "AEIIShipLimits.h"
@@ -174,9 +176,48 @@ int CustomCrewManifest::GetEffectiveCrewLimit(ShipManager *ship)
     }
 }
 
+namespace
+{
+    AEIIHud::CrewPageSpec crewPageSpec;
+
+    struct CrewCardTransform
+    {
+        CrewCardTransform(Point position, float scale) : scaled(scale != 1.f)
+        {
+            if (!scaled) return;
+            CSurface::GL_PushMatrix();
+            CSurface::GL_Translate(position.x, position.y);
+            CSurface::GL_Scale(scale, scale, 1.f);
+            CSurface::GL_Translate(-position.x, -position.y);
+        }
+        ~CrewCardTransform() { if (scaled) CSurface::GL_PopMatrix(); }
+        bool scaled;
+    };
+}
+
+void CustomCrewManifest::ParseCrewPage(rapidxml::xml_node<char> *root)
+{
+    crewPageSpec = {};
+    for (auto node = root->first_node("crewPage"); node; node = node->next_sibling("crewPage"))
+    {
+        AEIIHud::CrewPageSpec candidate;
+        const auto read = [node](const char *name, int &value)
+        {
+            auto attribute = node->first_attribute(name);
+            return !attribute || (AEIIHud::ParseOffset(attribute->value(), value) && value >= 0 && value <= 100);
+        };
+        if (AEIIHud::ParseCrewRows(node->value(), candidate.rows)
+            && read("spacingX", candidate.spacingX) && read("spacingY", candidate.spacingY)
+            && read("paddingX", candidate.paddingX) && read("paddingY", candidate.paddingY))
+            crewPageSpec = std::move(candidate);
+        else hs_log_file("[AEII HUD] Invalid crewPage configuration.\n");
+    }
+}
+
 void CustomCrewManifest::OnInit(CrewManifest *manifest, ShipManager *ship)
 {
     currentPage = 0;
+    crewCardScale = 1.f;
     crewManifest = manifest;
 
     std::string buttonImg("upgradeUI/Equipment/button_crew_arrow");
@@ -196,7 +237,8 @@ void CustomCrewManifest::OnInit(CrewManifest *manifest, ShipManager *ship)
 
 
 
-    if (crewLimit < 0) crewLimit = GetEffectiveCrewLimit(ship);
+    if (crewLimit < 0) crewLimit = std::max(0, GetEffectiveCrewLimit(ship));
+    displayedCrewSlots = crewPageSpec.VisibleSlots(crewLimit, G_->GetCrewFactory()->GetCrewCount(0));
 
     for (auto& page : crewEquipBoxes)
     {
@@ -210,50 +252,76 @@ void CustomCrewManifest::OnInit(CrewManifest *manifest, ShipManager *ship)
     // An automated ship can have a zero-slot limit and no crew at all.
     if (crewLimit == 0) crewEquipBoxes.emplace_back();
 
-    int boxX = crewManifest->position.x + 75;
-    int boxY = crewManifest->position.y - 45;
-
-    for (int i = 0; i < crewLimit; i++)
+    if (!crewPageSpec.rows.empty())
     {
-        if (i % 8 == 0)
+        constexpr int width = 510;
+        constexpr int height = 399;
+        constexpr int cardWidth = 160;
+        constexpr int cardHeight = 128;
+        const int pageSize = crewPageSpec.Capacity();
+        const Point start(manifest->position.x + 75, manifest->position.y + 88);
+        for (int first = 0; first < displayedCrewSlots; first += pageSize)
         {
-            boxX = crewManifest->position.x + 75;
-            boxY = crewManifest->position.y - 45;
-            crewEquipBoxes.push_back(std::vector<CrewEquipBox*>());
-        }
-
-        if ((i % 8) % 3 == 0)
-        {
-            boxX = crewManifest->position.x + 75;
-            boxY += 133;
-        }
-
-        if (i == crewLimit - ((crewLimit % 8) % 3))
-        {
-            if (crewLimit == i + 1)
+            const auto grid = AEIIHud::FitCrewPage(crewPageSpec, std::min(pageSize, displayedCrewSlots - first), width, height,
+                cardWidth, cardHeight);
+            crewCardScale = grid.scale;
+            crewEquipBoxes.emplace_back();
+            auto &page = crewEquipBoxes.back();
+            for (const auto &cell : grid.cells)
             {
-                boxX += 170;
-            }
-            else if (crewLimit == i + 2)
-            {
-                boxX += 86;
+                const int slot = first + static_cast<int>(page.size());
+                page.push_back(new CrewEquipBox(Point(start.x + cell.x, start.y + cell.y), ship, slot));
             }
         }
-        else
+    }
+    else
+    {
+        // Keep the original three-row placement for configurations without crewPage.
+        int boxX = crewManifest->position.x + 75;
+        int boxY = crewManifest->position.y - 45;
+
+        for (int i = 0; i < crewLimit; i++)
         {
-            if (i % 8 == 6)
+            if (i % 8 == 0)
             {
-                boxX += 86;
+                boxX = crewManifest->position.x + 75;
+                boxY = crewManifest->position.y - 45;
+                crewEquipBoxes.push_back(std::vector<CrewEquipBox*>());
             }
+
+            if ((i % 8) % 3 == 0)
+            {
+                boxX = crewManifest->position.x + 75;
+                boxY += 133;
+            }
+
+            if (i == crewLimit - ((crewLimit % 8) % 3))
+            {
+                if (crewLimit == i + 1)
+                {
+                    boxX += 170;
+                }
+                else if (crewLimit == i + 2)
+                {
+                    boxX += 86;
+                }
+            }
+            else
+            {
+                if (i % 8 == 6)
+                {
+                    boxX += 86;
+                }
+            }
+
+
+
+            CrewEquipBox* box = new CrewEquipBox(Point(boxX, boxY), ship, i);
+
+            crewEquipBoxes[std::floor(i / 8)].push_back(box);
+
+            boxX += 170;
         }
-
-
-
-        CrewEquipBox* box = new CrewEquipBox(Point(boxX, boxY), ship, i);
-
-        crewEquipBoxes[std::floor(i / 8)].push_back(box);
-
-        boxX += 170;
     }
 
     delete overCrewBox;
@@ -292,6 +360,7 @@ void CustomCrewManifest::OnRender()
 
     for (CrewEquipBox* i : GetPage(currentPage))
     {
+        const CrewCardTransform cardTransform(i->location, crewCardScale);
         if (!i->IsEmpty())
         {
             if (crewManifest->confirmingDelete == slot)
@@ -326,7 +395,7 @@ void CustomCrewManifest::OnRender()
             noText.isLiteral = true;
 
             crewManifest->deleteDialog.SetText(text, 300, false, noText, noText);
-            crewManifest->deleteDialog.SetPosition(Point(i->location.x - 53, i->location.y + 86));
+            crewManifest->deleteDialog.SetPosition(Point(i->location.x - 53, i->location.y + static_cast<int>(86 * crewCardScale)));
             crewManifest->deleteDialog.Open();
         }
 
@@ -384,7 +453,7 @@ void CustomCrewManifest::OnRender()
     CSurface::GL_PopMatrix();
 
 
-    if (crewLimit > 8)
+    if (crewEquipBoxes.size() > 1)
     {
         leftButton->OnRender();
         rightButton->OnRender();
@@ -413,13 +482,16 @@ void CustomCrewManifest::Update()
 {
     if (crewManifest->shipManager)
     {
-        float newCrewLimit = GetEffectiveCrewLimit(crewManifest->shipManager);
-        if (newCrewLimit != crewLimit)
+        const int newCrewLimit = std::max(0, GetEffectiveCrewLimit(crewManifest->shipManager));
+        const int slots = crewPageSpec.VisibleSlots(newCrewLimit, G_->GetCrewFactory()->GetCrewCount(0));
+        if (newCrewLimit != crewLimit || slots != displayedCrewSlots)
         {
+            const int previousPage = currentPage;
             crewLimit = newCrewLimit;
             crewManifest->confirmingDelete = -1;
             draggingCrewMember = nullptr;
             OnInit(crewManifest, crewManifest->shipManager);
+            currentPage = std::min(previousPage, static_cast<int>(crewEquipBoxes.size()) - 1);
         }
     }
     else if (crewLimit == -1)
@@ -522,7 +594,8 @@ void CustomCrewManifest::Close()
 
 void CustomCrewManifest::OnScrollWheel(float direction)
 {
-    if (crewLimit > 8)
+    if (!crewManifest || crewManifest->confirmingDelete >= 0) return;
+    if (crewEquipBoxes.size() > 1)
     {
         if (direction == -1.f)
         {
@@ -598,14 +671,18 @@ void CustomCrewManifest::MouseClick(int mX, int mY)
                 }
                 else
                 {
-                    GetPage(currentPage)[crewManifest->confirmingDelete]->RemoveItem();
+                    const auto page = GetPage(currentPage);
+                    const auto slot = static_cast<size_t>(crewManifest->confirmingDelete);
+                    if (slot < page.size()) page[slot]->RemoveItem();
                 }
             }
             crewManifest->confirmingDelete = -1;
         }
+        Update();
+        return;
     }
 
-    if (crewLimit > 8)
+    if (crewEquipBoxes.size() > 1)
     {
         if (leftButton->bActive && leftButton->bHover)
         {
@@ -701,7 +778,9 @@ void CustomCrewManifest::MouseMove(int mX, int mY)
     {
         for (auto i : GetPage(currentPage))
         {
-            i->MouseMove(mX, mY);
+            const int x = i->location.x + static_cast<int>(std::floor((mX - i->location.x) / crewCardScale));
+            const int y = i->location.y + static_cast<int>(std::floor((mY - i->location.y) / crewCardScale));
+            i->MouseMove(x, y);
 
             if (i->bMouseHovering && !i->IsEmpty())
             {
@@ -730,7 +809,7 @@ void CustomCrewManifest::MouseMove(int mX, int mY)
         }
     }
 
-    if (crewLimit > 8)
+    if (crewEquipBoxes.size() > 1)
     {
         leftButton->MouseMove(mX, mY, false);
         rightButton->MouseMove(mX, mY, false);

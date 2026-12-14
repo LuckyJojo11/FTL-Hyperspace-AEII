@@ -1,3 +1,4 @@
+#include "AEIIHudLayout.h"
 #include "CommandConsole.h"
 #include "AEIIShipLimits.h"
 #include "ShipUnlocks.h"
@@ -35,6 +36,7 @@ HOOK_METHOD(MouseControl, OnRender, () -> void)
 bool CommandConsole::RunCommand(CommandGui *commandGui, const std::string& cmd)
 {
     hs_log_file("%s\n", cmd.c_str());
+    if (AEIIHud::Command(commandGui, cmd)) return true;
     if (AEIILimits::Command(cmd)) return true;
 
     std::string command = cmd;

@@ -1,4 +1,5 @@
 #include "Global.h"
+#include "AEIIHudLayout.h"
 #include "CustomCommandGui.h"
 #include "CustomCrewManifest.h"
 #include "Equipment_Extend.h"
@@ -66,12 +67,19 @@ void SystemControl::RButtonUp(int mX, int mY, bool shiftHeld)
 HOOK_METHOD(CEvent, OnEvent, (const InputEvent* inputEvent) -> void)
 {
     LOG_HOOK("HOOK_METHOD -> CEvent::OnEvent -> Begin (Input.cpp)\n")
+    if (AEIIHud::Editing() && (inputEvent->type == InputEventType::INPUT_EVENT_TOUCH
+        || inputEvent->type == InputEventType::INPUT_EVENT_JOYSTICK)) return;
     if (inputEvent->type == InputEventType::INPUT_EVENT_MOUSE)
     {
         MouseInputEvent *mEvent = (MouseInputEvent*)(&inputEvent->event);
 
         if (mEvent->scroll != 0.f)
         {
+            if (AEIIHud::Editing())
+            {
+                AEIIHud::Scroll(mEvent->scroll);
+                return;
+            }
             // lua callback
             auto context = Global::GetInstance()->getLuaContext();
             lua_pushnumber(context->GetLua(), mEvent->scroll);
@@ -94,7 +102,8 @@ HOOK_METHOD(CApp, OnRButtonUp, (int x, int y) -> void)
     if (!langChooser.bOpen && !menu.bOpen)
     {
         Point pos = Point((int)((x - x_bar)*mouseModifier_x) - modifier_x, (int)((y - y_bar)*mouseModifier_y) - modifier_y);
-        gui->sysControl.RButtonUp(pos.x, pos.y, shift_held);
+        const auto offset = AEIIHud::GetOffset("systems");
+        gui->sysControl.RButtonUp(pos.x - offset.x, pos.y - offset.y, shift_held);
     }
     super(x, y);
 }
