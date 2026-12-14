@@ -3,6 +3,7 @@
 #include "LuaLibScript.h"
 #include "RenderEvents.h"
 #include "swigluarun.h"
+#include "AEIIHudLayout.h"
 
 //Neutral ASB text
 static GL_Primitive* warningPdsAll = nullptr;
