@@ -27,7 +27,7 @@ cmake -DCMAKE_TOOLCHAIN_FILE=${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake \
     $TESTING_FLAG \
     -S . -B $BUILD_DIR -G Ninja
 
-ninja -C $BUILD_DIR
+ninja -j2 -C "$BUILD_DIR"
 
 # Editors and clangd pick up the last built variant from the repository root
 if [ -z "$HS_SKIP_COMPILE_COMMANDS" ]; then
