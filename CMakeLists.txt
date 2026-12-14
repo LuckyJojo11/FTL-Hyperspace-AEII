@@ -15,7 +15,7 @@ if(APPLE)
 endif()
 
 # Let vcpkg handle Boost automatically
-find_package(Boost REQUIRED COMPONENTS filesystem system)
+find_package(Boost REQUIRED COMPONENTS filesystem system property_tree)
 
 # Let vcpkg handle Lua automatically
 find_package(Lua REQUIRED)
@@ -107,6 +107,7 @@ target_link_libraries(
     Boost::filesystem
     Threads::Threads
     SDL3::SDL3
+    Boost::property_tree
 )
 
 # Sources belong in src/
