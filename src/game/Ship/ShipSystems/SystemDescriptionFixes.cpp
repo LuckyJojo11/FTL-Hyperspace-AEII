@@ -1,7 +1,9 @@
 #include "Global.h"
+#include "AEIISystemEffects.h"
 #include <boost/algorithm/string.hpp>
 #include <sstream>
 #include <iomanip>
+#include <limits>
 
 // eventually this will have to be partially rewritten with custom system value support
 
@@ -13,10 +15,16 @@ static std::string RemoveTrailingZeros(std::string str)
     return str;
 }
 
-HOOK_STATIC(ShipSystem, GetLevelDescription, (int systemId, int level, bool tooltip) -> std::string)
+HOOK_STATIC_PRIORITY(ShipSystem, GetLevelDescription, 1000, (int systemId, int level, bool tooltip) -> std::string)
 {
     LOG_HOOK("HOOK_STATIC -> ShipSystem::GetLevelDescription -> Begin (SystemDescriptionFixes.cpp)\n")
-    std::string ret = super(systemId, level, tooltip);
+    // The FTL ABI uses zero-based upgrade indices. The XML uses actual power levels.
+    const int power = level >= 0 && level < std::numeric_limits<int>::max() ? level + 1 : 0;
+    std::string ret;
+    if (AEIISystemEffects::Description(systemId, power, ret)) return ret;
+    const int nativePower = AEIISystemEffects::NativeDescriptionLevel(systemId, power);
+    const int nativeLevel = nativePower > 0 ? nativePower - 1 : level;
+    ret = super(systemId, nativeLevel, tooltip);
 
     if (systemId == SYS_MEDBAY)
     {

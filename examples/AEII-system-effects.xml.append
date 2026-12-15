@@ -1,0 +1,50 @@
+<!-- Copy this fragment to data/hyperspace.xml.append in your Slipstream mod.
+     Set maxPower and upgrade costs separately in the system blueprints. -->
+<systemEffects>
+    <engines>
+        <level id="9" evasion="37" chargeTime="21.3"/>
+        <level id="10" evasion="39" chargeTime="19.9"/>
+        <level id="11" evasion="40" chargeTime="17.8"/>
+        <level id="12" evasion="45" chargeTime="15.0"/>
+    </engines>
+    <oxygen>
+        <level id="4" oxygenPerSecond="15.6"/>
+        <level id="5" oxygenPerSecond="24.0"/>
+    </oxygen>
+    <medbay>
+        <level id="4" healingPerSecond="28.8"/>
+        <level id="5" healingPerSecond="38.4"/>
+    </medbay>
+    <clonebay>
+        <level id="4" cloneTime="5" jumpHeal="34"/>
+        <level id="5" cloneTime="4" jumpHeal="45"/>
+    </clonebay>
+    <teleporter>
+        <level id="4" cooldown="5"/>
+        <level id="5" cooldown="0"/>
+    </teleporter>
+    <cloaking>
+        <level id="4" duration="20" evasionBonus="60"/>
+        <level id="5" duration="25" evasionBonus="60"/>
+    </cloaking>
+    <hacking>
+        <level id="4" duration="14"/>
+        <level id="5" duration="18"/>
+    </hacking>
+    <mind>
+        <level id="4" duration="34" additionalHP="50" damageMultiplier="2.25"/>
+        <level id="5" duration="40" additionalHP="75" damageMultiplier="2.5"/>
+    </mind>
+    <artillery>
+        <!-- 10 seconds for a weapon with a 20-second blueprint cooldown. -->
+        <level id="5" chargeMultiplier="0.5"/>
+    </artillery>
+    <pilot>
+        <level id="4" autopilot="100"/>
+    </pilot>
+    <battery>
+        <level id="3" additionalPower="6" duration="30"/>
+        <level id="4" additionalPower="8" duration="30"/>
+    </battery>
+</systemEffects>
+

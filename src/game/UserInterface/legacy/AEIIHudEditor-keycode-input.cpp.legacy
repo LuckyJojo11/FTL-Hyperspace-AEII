@@ -1,0 +1,27 @@
+// AEII historical keycode-to-character input.
+// Replaced by TextInput and FTL text events to respect the keyboard layout.
+// Reference only. This file is excluded from compilation.
+        if (editor.field != Field::None)
+        {
+            if ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && !repeat) AcceptField();
+            else if (key == SDLK_BACKSPACE && !editor.input.empty()) editor.input.pop_back();
+            else if (key == SDLK_ESCAPE) editor.field = Field::None;
+            else if (!ctrl && editor.input.size() < 53)
+            {
+                char ch = 0;
+                if (key >= SDLK_0 && key <= SDLK_9) ch = '0' + (key - SDLK_0);
+                else if (key >= SDLK_KP0 && key <= SDLK_KP9) ch = '0' + (key - SDLK_KP0);
+                else if (key == SDLK_MINUS || key == SDLK_KP_MINUS)
+                    ch = shift && editor.field == Field::Filename ? '_' : '-';
+                else if (editor.field == Field::Filename)
+                {
+                    if (letter >= SDLK_a && letter <= SDLK_z)
+                        ch = (shift || key != letter ? 'A' : 'a') + (letter - SDLK_a);
+                    else if (key == SDLK_SPACE) ch = ' ';
+                    else if (key == SDLK_PERIOD) ch = '.';
+                }
+                if (ch) editor.input.push_back(ch);
+            }
+            return;
+        }
+

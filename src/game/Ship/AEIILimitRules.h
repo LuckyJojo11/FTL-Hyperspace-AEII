@@ -31,12 +31,39 @@ namespace AEIILimitRules
         return true;
     }
 
+    struct ReactorRequest
+    {
+        enum Mode { Status, Limit, Maximum, Absolute, Relative } mode = Status;
+        int value = 0;
+
+        bool Parse(std::istream &input)
+        {
+            std::string argument, extra;
+            if (!(input >> argument)) return true;
+            if (input >> extra) return false;
+            for (char &c : argument) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            if (argument == "MAX") { mode = Maximum; return true; }
+            if (argument == "LIMIT") { mode = Limit; return true; }
+            mode = argument.front() == '+' || argument.front() == '-' ? Relative : Absolute;
+            return argument.front() == '+' ? ParseNumber(argument.substr(1), false, value) :
+                ParseNumber(argument, true, value);
+        }
+
+        long long Target(int current, int limit) const
+        {
+            if (mode == Maximum) return limit;
+            if (mode == Relative) return static_cast<long long>(current) + value;
+            return value;
+        }
+    };
+
     struct Command
     {
         std::string name;
         std::string key;
         std::string error;
         int value = 0;
+        ReactorRequest reactor;
 
         // A false return passes the command on to Hyperspace and FTL.
         bool Parse(const std::string &input)
@@ -50,6 +77,11 @@ namespace AEIILimitRules
             std::string system, number, extra;
             if (!(stream >> name)) return false;
             for (char &c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            if (name == "REACTOR")
+            {
+                if (!reactor.Parse(stream)) error = "Usage: REACTOR [level | +amount | -amount | MAX | LIMIT]";
+                return true;
+            }
             const auto found = commands.find(name);
             if (found == commands.end()) return false;
             error.clear();

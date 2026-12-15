@@ -58,6 +58,14 @@ AEIIHud::Positions AEIIHud::ReadLayout(const std::string &json)
         if (!result.emplace(entry.first, position).second)
             throw std::runtime_error("Duplicate HUD element " + entry.first);
     }
+    const auto legacy = result.find("buttons.bottomRight");
+    if (legacy != result.end())
+    {
+        const auto offset = legacy->second;
+        for (const char *id : {"buttons.settings", "buttons.hyperspace", "buttons.events"})
+            result.emplace(id, offset);
+        result.erase(legacy);
+    }
     return result;
 }
 

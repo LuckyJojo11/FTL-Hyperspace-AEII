@@ -9,9 +9,7 @@ namespace
 {
     AEIIHud::Offset MoreInfoOffset()
     {
-        const auto group = AEIIHud::GetOffset("buttons.bottomRight");
-        const auto button = AEIIHud::GetOffset("buttons.hyperspace");
-        return {group.x + button.x, group.y + button.y};
+        return AEIIHud::GetOffset("buttons.hyperspace");
     }
 
     bool MoreInfoAvailable(CommandGui &gui)
@@ -39,7 +37,6 @@ HOOK_METHOD(ShipStatus, OnRender, () -> void)
     {
         const auto r = moreInfoButton->hitbox;
         const AEIIHud::Bounds bounds{r.x, r.y, r.w, r.h};
-        const AEIIHud::RenderScope group("buttons.bottomRight", bounds);
         const AEIIHud::RenderScope button("buttons.hyperspace", bounds);
         moreInfoButton->OnRender();
     }

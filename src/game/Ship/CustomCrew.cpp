@@ -3,6 +3,7 @@
 #include "ShipManager_Extend.h"
 #include "AEIIShipLimits.h"
 #include "CustomCrew.h"
+#include "AEIISystemEffects.h"
 #include "CustomOptions.h"
 #include "Resources.h"
 #include "TemporalSystem.h"
@@ -2389,6 +2390,18 @@ HOOK_METHOD_PRIORITY(CrewMember, UpdateHealth, 2000, () -> void)
     if (medbayRate > 1.f)
     {
         medbayRate = (medbayRate - 1.f) * 1.5f;
+    }
+    if (fMedbay >= 1.f)
+    {
+        ShipManager *ship = G_->GetShipManager(currentShipId);
+        auto medbay = ship ? ship->medbaySystem : nullptr;
+        if (medbay && medbay->Functioning() && medbay->roomId == iRoomId)
+        {
+            float healing;
+            if (AEIISystemEffects::Read(SYS_MEDBAY, medbay->GetEffectivePower(),
+                AEIISystemEffects::Effect::HealingPerSecond, healing))
+                medbayRate = healing / 6.4f;
+        }
     }
 
     DirectModifyHealth(G_->GetCFPS()->GetSpeedFactor() * (medbayRate + ex->extraMedbay) * mod * 0.4f);
@@ -5689,7 +5702,7 @@ HOOK_METHOD_PRIORITY(CrewMember, Clone, -9999, () -> void)
     CloneSystem* sys = G_->GetShipManager(iShipId)->cloneSystem;
     if (sys != nullptr)
     {
-        CustomCloneSystem::CloneLevel& level = CustomCloneSystem::GetLevel(sys, false);
+        const CustomCloneSystem::CloneLevel level = CustomCloneSystem::GetLevel(sys, false);
 
         if (level.cloneHPPercent > 0)
         {

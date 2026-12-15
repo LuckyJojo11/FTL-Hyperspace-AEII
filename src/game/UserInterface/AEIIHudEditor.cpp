@@ -7,6 +7,7 @@
 #include <cstring>
 #include <exception>
 #include <set>
+#include <memory>
 
 namespace
 {
@@ -30,7 +31,7 @@ namespace
         {"buttons.ship", "Schiff"},
         {"buttons.store", "Shop"},
         {"buttons.settings", "Einstellungen"},
-        {"buttons.bottomRight", "Button-Gruppe unten rechts"},
+        {"buttons.events", "Event-Buttons unten rechts"},
         {"buttons.hyperspace", "Hyperspace"},
         {"buttons.autofire", "Autofire"},
         {"enemy.status", "Gegnerstatus"}
@@ -60,9 +61,12 @@ namespace
         Point pointer{0, 0}, dragOrigin{0, 0};
         std::map<std::string, Bounds> incoming, visible;
         Positions displayedPositions;
+        std::vector<std::string> incomingOrder, visibleOrder;
         std::vector<Bounds> currentSubsystems, subsystems;
         int layoutPage = 0;
+        int elementScroll = 0;
     } editor;
+    std::unique_ptr<TextInput> fieldInput;
     PointerCapture pointerCapture;
     MouseMoveDispatch mouseMoveDispatch;
     const char *forwardedMouseSource = nullptr;
@@ -83,7 +87,8 @@ namespace
         return editor.gui && editor.console && editor.gui->inputBox.bOpen;
     }
 
-    constexpr Bounds sidebar{16, 105, 296, 55 + elementCount * 22};
+    constexpr int visibleElementRows = 20;
+    constexpr Bounds sidebar{16, 105, 296, 55 + visibleElementRows * 22};
     constexpr Bounds panel{408, 120, 464, 420};
     constexpr Bounds closeButton{1110, 68, 153, 27};
 
@@ -146,6 +151,7 @@ namespace
 
     void Select(const std::string &id, bool multi)
     {
+        if (fieldInput) fieldInput->Stop();
         const bool present = editor.selected.count(id) != 0;
         if (!multi && !present) editor.selected.clear();
         if (multi && present) editor.selected.erase(id);
@@ -157,19 +163,19 @@ namespace
 
     std::string Hit(Point point)
     {
-        std::string id;
-        int area = 0;
-        for (const auto &entry : editor.visible)
+        for (auto it = editor.visibleOrder.rbegin(); it != editor.visibleOrder.rend(); ++it)
         {
-            const auto &r = entry.second;
-            if (r.Contains(point.x, point.y) && (id.empty() || r.w * r.h < area
-                || (r.w * r.h == area && entry.first == "buttons.hyperspace")))
-            {
-                id = entry.first;
-                area = r.w * r.h;
-            }
+            const auto found = editor.visible.find(*it);
+            if (found == editor.visible.end()) continue;
+            auto bounds = found->second;
+            const auto previous = editor.displayedPositions.find(*it);
+            const auto before = previous == editor.displayedPositions.end() ? Offset{} : previous->second;
+            const auto now = GetOffset(it->c_str());
+            bounds.x += now.x - before.x;
+            bounds.y += now.y - before.y;
+            if (bounds.Contains(point.x, point.y)) return *it;
         }
-        return id;
+        return "";
     }
 
     bool Intersects(Bounds a, Bounds b)
@@ -191,7 +197,7 @@ namespace
             editor.notice = "Ein Teil des Elements muss auf dem Bildschirm bleiben.";
             return false;
         }
-        if (id == "buttons.bottomRight" || id == "buttons.hyperspace" || id == "buttons.settings")
+        if (id == "buttons.hyperspace" || id == "buttons.settings")
         {
             for (const auto &subsystem : editor.subsystems)
             {
@@ -220,19 +226,23 @@ namespace
 
     void Move(const State &initial, int dx, int dy)
     {
+        Positions changes;
         for (const auto &id : editor.selected)
         {
             // Moving a parent already moves these children.
             if ((id == "resources" || id == "warnings.intruder" || id == "warnings.oxygen" || id == "warnings.hull")
                 && editor.selected.count("ship.status")) continue;
-            if ((id == "buttons.hyperspace" || id == "buttons.settings") && editor.selected.count("buttons.bottomRight")) continue;
             const auto found = initial.positions.find(id);
             const auto start = found == initial.positions.end() ? Offset{} : found->second;
-            Offset value{std::max(-maxOffset, std::min(start.x + dx, maxOffset)),
-                         std::max(-maxOffset, std::min(start.y + dy, maxOffset))};
-            if (!CanPlace(id, value)) continue;
-            if (value == Offset{}) Current().positions.erase(id);
-            else Current().positions[id] = value;
+            const Offset value{start.x + dx, start.y + dy};
+            if (value.x < -maxOffset || value.x > maxOffset || value.y < -maxOffset || value.y > maxOffset
+                || !CanPlace(id, value)) return;
+            changes.emplace(id, value);
+        }
+        for (const auto &change : changes)
+        {
+            if (change.second == Offset{}) Current().positions.erase(change.first);
+            else Current().positions[change.first] = change.second;
         }
     }
 
@@ -245,6 +255,7 @@ namespace
         const bool closeConsole = sameGui && ConsoleOpen();
         // Release ownership before native calls or allocations that can fail.
         editor.gui = nullptr;
+        if (fieldInput) fieldInput->Stop();
         pointerCapture.EndDrag();
         if (sameGui)
         {
@@ -257,6 +268,16 @@ namespace
         if (sameGui && closeConsole) owner->inputBox.TextEvent(CEvent::TEXT_CANCEL);
         editor = Editor{};
         if (remember) Remember();
+    }
+
+    void BeginField(Field field, const std::string &value)
+    {
+        if (!fieldInput) fieldInput.reset(new TextInput(53, TextInput::ALLOW_ANY, ""));
+        fieldInput->SetText(value);
+        fieldInput->pos = static_cast<int>(fieldInput->text.size());
+        fieldInput->Start();
+        editor.field = field;
+        editor.input = value;
     }
 
     void AcceptField()
@@ -286,6 +307,7 @@ namespace
         if (Current().positions[editor.primary] == Offset{}) Current().positions.erase(editor.primary);
         Commit(std::move(previous));
         editor.field = Field::None;
+        if (fieldInput) fieldInput->Stop();
     }
 
     void ClickMenu(int x, int y)
@@ -297,7 +319,7 @@ namespace
             {
             case 0: editor.page = Page::Edit; break;
             case 1: Export("hud.json"); break;
-            case 2: editor.page = Page::SaveAs; editor.field = Field::Filename; editor.input.clear(); break;
+            case 2: editor.page = Page::SaveAs; BeginField(Field::Filename, ""); break;
             case 3: editor.page = Page::Layouts; ReloadList(); editor.layoutPage = 0; break;
             case 4: History(false); break;
             case 5: History(true); break;
@@ -363,8 +385,8 @@ namespace
 
         if (editor.controls && sidebar.Contains(x, y))
         {
-            for (int i = 0; i < elementCount; ++i)
-                if (ElementRow(i).Contains(x, y)) Select(elements[i].id, shift);
+            for (int i = 0; i < visibleElementRows && i + editor.elementScroll < elementCount; ++i)
+                if (ElementRow(i).Contains(x, y)) Select(elements[i + editor.elementScroll].id, shift);
             return;
         }
 
@@ -381,8 +403,9 @@ namespace
             else if (Bounds{rect.x + 6, rect.y + 59, 135, 29}.Contains(x, y)
                 || Bounds{rect.x + 147, rect.y + 59, 135, 29}.Contains(x, y))
             {
-                editor.field = x < rect.x + rect.w / 2 ? Field::X : Field::Y;
-                editor.input.clear();
+                const auto offset = GetOffset(editor.primary.c_str());
+                const Field field = x < rect.x + rect.w / 2 ? Field::X : Field::Y;
+                BeginField(field, std::to_string(field == Field::X ? offset.x : offset.y));
             }
             return;
         }
@@ -404,7 +427,7 @@ namespace
 
     void HandleKey(SDLKey key, bool shift, bool ctrl, bool repeat)
     {
-        if (IsConsoleKey(key))
+        if (editor.field == Field::None && IsConsoleKey(key))
         {
             if (repeat) return;
             EndDrag();
@@ -417,24 +440,9 @@ namespace
         if (editor.field != Field::None)
         {
             if ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && !repeat) AcceptField();
-            else if (key == SDLK_BACKSPACE && !editor.input.empty()) editor.input.pop_back();
-            else if (key == SDLK_ESCAPE) editor.field = Field::None;
-            else if (!ctrl && editor.input.size() < 53)
-            {
-                char ch = 0;
-                if (key >= SDLK_0 && key <= SDLK_9) ch = '0' + (key - SDLK_0);
-                else if (key >= SDLK_KP0 && key <= SDLK_KP9) ch = '0' + (key - SDLK_KP0);
-                else if (key == SDLK_MINUS || key == SDLK_KP_MINUS)
-                    ch = shift && editor.field == Field::Filename ? '_' : '-';
-                else if (editor.field == Field::Filename)
-                {
-                    if (letter >= SDLK_a && letter <= SDLK_z)
-                        ch = (shift || key != letter ? 'A' : 'a') + (letter - SDLK_a);
-                    else if (key == SDLK_SPACE) ch = ' ';
-                    else if (key == SDLK_PERIOD) ch = '.';
-                }
-                if (ch) editor.input.push_back(ch);
-            }
+            else if (key == SDLK_ESCAPE) { editor.field = Field::None; if (fieldInput) fieldInput->Stop(); }
+            // Editing commands and characters arrive through FTL text events.
+            // Keycodes are layout-dependent and must never produce text here.
             return;
         }
 
@@ -483,7 +491,12 @@ namespace
         const auto hover = Hit(editor.pointer);
         for (const auto &item : editor.visible)
         {
-            const auto r = item.second;
+            auto r = item.second;
+            const auto old = editor.displayedPositions.find(item.first);
+            const auto before = old == editor.displayedPositions.end() ? Offset{} : old->second;
+            const auto now = GetOffset(item.first.c_str());
+            r.x += now.x - before.x;
+            r.y += now.y - before.y;
             const bool selected = editor.selected.count(item.first) != 0;
             if (selected || hover == item.first)
                 CSurface::GL_DrawRectOutline(r.x, r.y, r.w, r.h,
@@ -502,8 +515,13 @@ namespace
         Box(sidebar);
         Text(sidebar.x + 13, sidebar.y + 9, "HUD-Layout", 12);
         Text(sidebar.x + 13, sidebar.y + 29, "Konsolentaste: Menü   Strg+Esc: Beenden");
-        for (int i = 0; i < elementCount; ++i)
-            Row(ElementRow(i), elements[i].label, editor.selected.count(elements[i].id) != 0);
+        for (int i = 0; i < visibleElementRows && i + editor.elementScroll < elementCount; ++i)
+        {
+            const auto &element = elements[i + editor.elementScroll];
+            const bool visible = editor.visible.count(element.id) != 0;
+            Row(ElementRow(i), std::string(visible ? "• " : "○ ") + element.label,
+                editor.selected.count(element.id) != 0);
+        }
 
         if (editor.primary.empty()) return;
         const auto r = Inspector();
@@ -511,8 +529,23 @@ namespace
         Box(r);
         Text(r.x + 9, r.y + 8, LabelOf(editor.primary));
         Text(r.x + 9, r.y + 29, editor.primary);
-        Row({r.x + 6, r.y + 59, 135, 29}, "X  " + (editor.field == Field::X ? editor.input + "_" : std::to_string(offset.x)), editor.field == Field::X);
-        Row({r.x + 147, r.y + 59, 135, 29}, "Y  " + (editor.field == Field::Y ? editor.input + "_" : std::to_string(offset.y)), editor.field == Field::Y);
+        const auto bounds = editor.visible.find(editor.primary);
+        if (bounds != editor.visible.end())
+        {
+            const auto shown = editor.displayedPositions.find(editor.primary);
+            const auto old = shown == editor.displayedPositions.end() ? Offset{} : shown->second;
+            Text(r.x + 9, r.y + 44, "Pos " + std::to_string(bounds->second.x + offset.x - old.x) + ", "
+                + std::to_string(bounds->second.y + offset.y - old.y) + "  "
+                + std::to_string(bounds->second.w) + "×" + std::to_string(bounds->second.h));
+        }
+        else Text(r.x + 9, r.y + 44, "Momentan unsichtbar");
+        Row({r.x + 6, r.y + 59, 135, 29}, "ΔX " + (editor.field == Field::X ? "" : std::to_string(offset.x)), editor.field == Field::X);
+        Row({r.x + 147, r.y + 59, 135, 29}, "ΔY " + (editor.field == Field::Y ? "" : std::to_string(offset.y)), editor.field == Field::Y);
+        if (editor.field != Field::None && fieldInput)
+        {
+            fieldInput->OnLoop();
+            fieldInput->OnRender(10, Point(r.x + (editor.field == Field::X ? 27 : 168), r.y + 66));
+        }
         Row({r.x + 6, r.y + 96, r.w - 12, 29}, "Zurück an Originalposition");
     }
 
@@ -645,6 +678,9 @@ void AEIIHud::Record(const char *id, Bounds bounds)
     const auto parent = Translation();
     bounds.x += offset.x + parent.x;
     bounds.y += offset.y + parent.y;
+    editor.incomingOrder.erase(std::remove(editor.incomingOrder.begin(), editor.incomingOrder.end(), id),
+        editor.incomingOrder.end());
+    editor.incomingOrder.emplace_back(id);
     auto inserted = editor.incoming.emplace(id, bounds);
     if (!inserted.second)
     {
@@ -660,7 +696,14 @@ void AEIIHud::Record(const char *id, Bounds bounds)
 
 void AEIIHud::Scroll(float amount)
 {
-    if (!Editing() || editor.page != Page::Layouts) return;
+    if (!Editing()) return;
+    if (editor.page == Page::Edit && sidebar.Contains(editor.pointer.x, editor.pointer.y))
+    {
+        editor.elementScroll = std::max(0, std::min(std::max(0, elementCount - visibleElementRows),
+            editor.elementScroll + (amount > 0 ? -1 : 1)));
+        return;
+    }
+    if (editor.page != Page::Layouts) return;
     const int last = (static_cast<int>(Names().size()) - 1) / layoutPageSize;
     editor.layoutPage = std::max(0, std::min(last, editor.layoutPage + (amount > 0 ? -1 : 1)));
 }
@@ -771,7 +814,7 @@ namespace
             EndDrag();
             pointerCapture.Press();
             if (!ConsoleOpen() || closeButton.Contains(hud.x, hud.y))
-                Click(hud, app.shift_held);
+                Click(hud, app.lCtrl || app.shift_held);
         }
         else
         {
@@ -785,11 +828,28 @@ namespace
     void TypeCharacter(int ch)
     {
         if (ConsoleOpen()) editor.gui->inputBox.TextInput(ch);
+        else if (editor.field != Field::None && fieldInput)
+        {
+            if (debugEditor) hs_log_file("[AEII HUD input] Text field character U+%04X\n", ch);
+            if (editor.field == Field::Filename || (ch >= '0' && ch <= '9') || ch == '-')
+            {
+                fieldInput->OnTextInput(ch);
+                editor.input = fieldInput->GetText();
+            }
+        }
     }
 
     void ConsoleTextEvent(CEvent::TextEvent event)
     {
-        if (!ConsoleOpen()) return;
+        if (!ConsoleOpen())
+        {
+            if (editor.field == Field::None || !fieldInput) return;
+            if (event == CEvent::TEXT_CONFIRM) { AcceptField(); return; }
+            if (event == CEvent::TEXT_CANCEL) { editor.field = Field::None; fieldInput->Stop(); return; }
+            fieldInput->OnTextEvent(event);
+            editor.input = fieldInput->GetText();
+            return;
+        }
         editor.gui->inputBox.TextEvent(event);
         if (event == CEvent::TEXT_CONFIRM || event == CEvent::TEXT_CANCEL)
         {
@@ -832,7 +892,7 @@ namespace
             app.lCtrl = pressed || capturedKeys.count(SDLK_LCTRL) || capturedKeys.count(SDLK_RCTRL);
 
         if (!active || !pressed) return true;
-        if (debugEditor && !repeat) hs_log_file("[AEII HUD input] %s Taste %d, Strg %d, Shift %d\n",
+        if (debugEditor && (!repeat || editor.field != Field::None)) hs_log_file("[AEII HUD input] %s Taste %d, Strg %d, Shift %d\n",
             source, static_cast<int>(key), int(app.lCtrl), int(app.shift_held));
 
         if (ConsoleOpen())
@@ -1145,6 +1205,7 @@ HOOK_METHOD_PRIORITY(CApp, OnRender, -100000, () -> void)
         mouse->bForceTooltip = false;
     }
     editor.incoming.clear();
+    editor.incomingOrder.clear();
     editor.currentSubsystems.clear();
     super();
     frameOpen = false;
@@ -1152,6 +1213,7 @@ HOOK_METHOD_PRIORITY(CApp, OnRender, -100000, () -> void)
 
     // Publish a complete frame even if the cursor is drawn midway through it.
     editor.visible.swap(editor.incoming);
+    editor.visibleOrder.swap(editor.incomingOrder);
     editor.displayedPositions = Current().positions;
     editor.subsystems.swap(editor.currentSubsystems);
     if (!frames.Healthy())

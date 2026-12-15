@@ -52,14 +52,7 @@ namespace
 
     Offset SettingsOffset(const Button &button)
     {
-        auto delta = GetOffset("buttons.settings");
-        if (BottomRight(button))
-        {
-            const auto group = GetOffset("buttons.bottomRight");
-            delta.x += group.x;
-            delta.y += group.y;
-        }
-        return delta;
+        return GetOffset("buttons.settings");
     }
 
 #if !defined(__linux__) || defined(__amd64__)
@@ -86,12 +79,6 @@ HOOK_METHOD_PRIORITY(Button, OnRender, 99999, () -> void)
     }
     if (this == &gui->optionsButton)
     {
-        if (BottomRight(*this))
-        {
-            const AEIIHud::RenderScope group("buttons.bottomRight", ButtonBounds(*this));
-            const AEIIHud::RenderScope item("buttons.settings", ButtonBounds(*this));
-            return super();
-        }
         const AEIIHud::RenderScope item("buttons.settings", ButtonBounds(*this));
         return super();
     }

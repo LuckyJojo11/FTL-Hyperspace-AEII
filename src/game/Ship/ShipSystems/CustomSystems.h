@@ -14,8 +14,8 @@ public:
         int count;
     };
     static void ParseSystemNode(rapidxml::xml_node<char>* node);
-    static MindLevel& GetLevel(MindSystem* system);
-    static bool SupportsLevel(int level) { return level >= 0 && static_cast<size_t>(level) <= levels.size(); }
+    static MindLevel GetLevel(int power);
+    static MindLevel GetLevel(MindSystem* system);
 
 private:
     static MindLevel defaultLevel;
@@ -36,9 +36,9 @@ public:
         int count; // Number of clones, unused for now, still here with the xml implementation for a later use
     };
     static void ParseSystemNode(rapidxml::xml_node<char>* node);
-    static CloneLevel& GetLevel(CloneSystem* system, bool passive);
+    static CloneLevel GetLevel(CloneSystem* system, bool passive);
 
-    static CloneLevel& GetLevel(int power);
+    static CloneLevel GetLevel(int power);
 private:
     static CloneLevel defaultLevel;
     static std::vector<CloneLevel> levels;

@@ -42,33 +42,29 @@ HOOK_METHOD(SystemControl, RenderPowerBar, () -> void)
     PowerManager *playerPowerManager = PowerManager::GetPowerManager(0);
     int availablePower = playerPowerManager->GetAvailablePower();
     int reactorLevel = playerPowerManager->GetMaxPower();
-    int powerBarCount = availablePower + playerPowerManager->batteryPower.second - playerPowerManager->batteryPower.first;
-    int maxPower = playerPowerManager->currentPower.second + playerPowerManager->batteryPower.second;
-    const int unusedPower = std::max(0, powerBarCount - (maxPower - (reactorLevel + playerPowerManager->batteryPower.second)));
+    const int maxPower = std::max(0, playerPowerManager->currentPower.second + playerPowerManager->batteryPower.second);
     // Previous logic used 29 visible bars and dropped to 27 on overflow.
     const int displayLevel = AEIIHud::VisibleReactorBars();
+    const int visibleBars = std::min(maxPower, displayLevel);
+    const int usableBars = std::max(0, std::min(reactorLevel + playerPowerManager->batteryPower.second, maxPower));
+    const int unusedPower = std::max(0, std::min(availablePower + playerPowerManager->batteryPower.second
+        - playerPowerManager->batteryPower.first - (maxPower - usableBars), usableBars));
 
     float greyOpacity = 0.5;
     int batteryEffPower = playerPowerManager->batteryPower.second - playerPowerManager->batteryPower.first;
-
-    int currentFirst = playerPowerManager->currentPower.first;
-    int currentSecond = playerPowerManager->currentPower.second;
 
     SystemBox* currentSysBox;
     int startsAtTwo = 2;
     bool sysNeedsPower, bPowerWarningRunning = 0;
     ShipSystem* currentSys;
     int sysBoxLocX, sysBoxLocY;
-    int sysPowerLocX, sysPowerLocY, sysPowerH = 0;
     int sysID, numWeaponSlots = shipManager->myBlueprint.weaponSlots;
     GL_Primitive* droneSysWireImage;
-    int powerCounter;
     PowerBars* powerBars;
     bool colourBlindOn = G_->GetSettings()->colorblind;
     static GL_Color COLOR_GREEN(100.f/255, 255.f/255, 100.f/255, 1.f), COLOR_CB_WHITE(243.f/255, 255.f/255, 238.f/255, 1),
     borderColour(230.f/255, 110.f/255, 30.f/255, 1.f), blueColour(40.f/255, 210.f/255, 230.f/255, 1.f);
     GL_Color powerBarColourOn = colourBlindOn ? COLOR_CB_WHITE : COLOR_GREEN;
-    GL_Color powerBarColour = powerBarColourOn;
 
     //TODO: Move to constructor or initialization function later (SystemControl::OnInit seems most appropriate)
     if (!customWire)
@@ -94,25 +90,24 @@ HOOK_METHOD(SystemControl, RenderPowerBar, () -> void)
     if(flashBatteryPower.done) flashBatteryPower.Stop(false);
 
     //reactor wires rendering
-    int wiresMaskY = (maxPower > displayLevel) ? (-9 * displayLevel + 1) : (-9 * maxPower + 1);
+    const int wiresMaskY = -9 * visibleBars + 1;
     CSurface::GL_SetStencilMode(STENCIL_SET, 1, 1);
     CSurface::GL_Translate(0, wiresMaskY, 0);
     CSurface::GL_RenderPrimitive(wiresMask);
-    if (maxPower < 4) // fix vanilla bug with mask not covering wires properly at low power
+    if (visibleBars < 4) // fix vanilla bug with mask not covering wires properly at low power
     {
         CSurface::GL_Translate(0, -36, 0);
         CSurface::GL_RenderPrimitive(wiresMask);
         CSurface::GL_Translate(0, 36, 0);
     }
-    if (maxPower < 1) // less ugly at 0 reactor
+    if (visibleBars < 1) // less ugly at 0 reactor
     {
         CSurface::GL_Translate(0, 36, 0);
         CSurface::GL_RenderPrimitive(wiresMask);
         CSurface::GL_Translate(0, -36, 0);
     }
 
-    int wiresImageY = (maxPower > displayLevel) ? (9 * displayLevel - 1) : (9 * maxPower - 1);
-    CSurface::GL_Translate(0, wiresImageY, 0);
+    CSurface::GL_Translate(0, -wiresMaskY, 0);
     CSurface::GL_SetStencilMode(STENCIL_USE, 0, 1);
     CSurface::GL_RenderPrimitiveWithAlpha(wiresImage, greyOpacity);
 
@@ -236,87 +231,32 @@ HOOK_METHOD(SystemControl, RenderPowerBar, () -> void)
     CSurface::GL_PushMatrix();
     CSurface::GL_Translate(systemPowerPosition.x, systemPowerPosition.y, 0);
 
-    if(maxPower > 0) {
-        powerCounter = 0;
-        [&]{
-            while(1) {
-                while(1) {
-                    //battery bar boxes
-                    if(powerCounter < batteryEffPower){
-                        powerBarColour = powerBarColourOn;
-                        if(flashBatteryPower.running && flashTracker.Progress(-1) > 0.5 && !colourBlindOn) {
-                            powerBarColour = COLOR_WHITE;
-                        }
-
-                        CSurface::GL_RenderPrimitiveWithColor(powerBars->tiny[powerCounter], powerBarColour);
-                        CSurface::GL_RenderPrimitiveWithColor(powerBars->empty[powerCounter], borderColour);
-                        powerCounter++;
-                        if(maxPower == powerCounter){
-                            sysPowerH = 9 * maxPower;
-                            return;
-                        } else if(powerCounter == displayLevel) {
-                            sysPowerH = 9 * displayLevel;
-                            return;
-                        }
-                        continue;
-                    }
-
-                    //blue bar boxes (nebula)
-                    if(powerCounter < std::min((reactorLevel + playerPowerManager->batteryPower.second), displayLevel)) break;
-                    CSurface::GL_RenderPrimitiveWithColor(powerBars->damaged[powerCounter], blueColour);
-                    powerCounter++;
-                    if(maxPower == powerCounter) {
-                        sysPowerH = 9 * maxPower;
-                        return;
-                    } else if(powerCounter == displayLevel) {
-                        sysPowerH = 9 * displayLevel;
-                        return;
-                    }
-                }//inner while(1) end
-
-                //power bar boxes
-                if(unusedPower > powerCounter) {
-                    if(bPowerWarningRunning) {
-                        CSurface::GL_RenderPrimitive(powerBars->normal[powerCounter]);
-                    } else {
-                        powerBarColour = powerBarColourOn;
-                        CSurface::GL_RenderPrimitiveWithColor(powerBars->normal[powerCounter], powerBarColour);
-                    }
-                    powerCounter++;
-                    if(maxPower == powerCounter) {
-                        sysPowerH = 9 * maxPower;
-                        return;
-                    } else if(powerCounter == displayLevel) {
-                        sysPowerH = 9 * displayLevel;
-                        return;
-                    }
-                    continue;
-                }
-
-                //empty bar boxes
-                CSurface::GL_RenderPrimitive(powerBars->empty[powerCounter]);
-                powerCounter++;
-                if(maxPower == powerCounter) {
-                    sysPowerH = 9 * maxPower;
-                    return;
-                } else if(powerCounter == displayLevel) {
-                    sysPowerH = 9 * displayLevel;
-                    return;
-                }
-            }//outer while(1) end
-        }();
-    }//if(maxPower > 0) end
-
-    CSurface::GL_PopMatrix();
+    for (int bar = 0; bar < visibleBars; ++bar)
+    {
+        if (bar < batteryEffPower)
+        {
+            const bool flash = flashBatteryPower.running && flashTracker.Progress(-1) > 0.5f && !colourBlindOn;
+            CSurface::GL_RenderPrimitiveWithColor(powerBars->tiny[bar], flash ? COLOR_WHITE : powerBarColourOn);
+            CSurface::GL_RenderPrimitiveWithColor(powerBars->empty[bar], borderColour);
+        }
+        else if (bar >= usableBars)
+            CSurface::GL_RenderPrimitiveWithColor(powerBars->damaged[bar], blueColour);
+        else if (bar >= unusedPower)
+            CSurface::GL_RenderPrimitive(powerBars->empty[bar]);
+        else if (bPowerWarningRunning)
+            CSurface::GL_RenderPrimitive(powerBars->normal[bar]);
+        else
+            CSurface::GL_RenderPrimitiveWithColor(powerBars->normal[bar], powerBarColourOn);
+    }
 
     const int overflow = AEIIHud::ReactorOverflow(maxPower, displayLevel);
     if (overflow > 0)
     {
-        // Keep the original label placement and the available-power colour.
-        // The previous renderer printed a bare '+' when all excess bars were used.
-        CSurface::GL_SetColor(unusedPower > displayLevel ? powerBarColourOn : COLOR_WHITE);
-        freetype::easy_printCenter(62, 26, 48, "+" + std::to_string(overflow));
+        // Anchor the overflow to the actual bar stack, in the same HUD transform.
+        CSurface::GL_SetColor(unusedPower > visibleBars ? powerBarColourOn : COLOR_WHITE);
+        freetype::easy_printCenter(62, 14, -9 * visibleBars - 13, "+" + std::to_string(overflow));
     }
+    CSurface::GL_PopMatrix();
 
     if(!notEnoughPower->tracker.done && notEnoughPower->tracker.running){
         CSurface::GL_PushMatrix();

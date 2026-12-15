@@ -1,4 +1,5 @@
 #include "ArtillerySystem.h"
+#include "AEIISystemEffects.h"
 #include "CustomOptions.h"
 #include "SystemBox_Extend.h"
 #include "helpers/PALMemoryProtection.h"
@@ -198,9 +199,35 @@ void ArtillerySystem::OnLoop_HS_ManualTarget()
     }
     */
 }
+namespace
+{
+    thread_local ArtillerySystem *activeArtillery = nullptr;
+}
+
+HOOK_METHOD(ProjectileFactory, Update, () -> void)
+{
+    if (activeArtillery && activeArtillery->projectileFactory == this)
+    {
+        using namespace AEIISystemEffects;
+        const int power = activeArtillery->GetEffectivePower();
+        float multiplier;
+        if (power > 0 && Read(SYS_ARTILLERY, power, Effect::ChargeMultiplier, multiplier))
+            SetCooldownModifier(multiplier);
+        else if (power > 4)
+            SetCooldownModifier(ArtilleryChargeMultiplier(power));
+    }
+    super();
+}
+
 HOOK_METHOD_PRIORITY(ArtillerySystem, OnLoop, 9998, () -> void)
 {
     LOG_HOOK("HOOK_METHOD_PRIORITY -> ArtillerySystem::OnLoop -> Begin (ArtillerySystem.cpp)\n")
+    struct ActiveArtillery
+    {
+        ArtillerySystem *previous;
+        ~ActiveArtillery() { activeArtillery = previous; }
+    } restore{activeArtillery};
+    activeArtillery = this;
     if (_shipObj.iShipId == 0 && (CustomOptionsManager::GetInstance()->targetableArtillery.currentValue || _shipObj.HasAugmentation("ARTILLERY_ORDER")))
     {
         OnLoop_HS_ManualTarget();

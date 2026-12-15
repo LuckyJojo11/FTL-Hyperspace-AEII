@@ -136,6 +136,14 @@ int main()
     Positions layout{{"buttons.hyperspace", {12, -9}}, {"future.id", {-8, 3}}};
     assert(ReadLayout(WriteLayout(layout)) == layout);
     assert(ReadLayout(WriteLayout({})).empty());
+    const Positions migrated = ReadLayout(WriteLayout({
+        {"buttons.bottomRight", {20, -8}}, {"buttons.hyperspace", {-9, 3}}}));
+    assert(migrated.count("buttons.bottomRight") == 0);
+    assert((migrated.at("buttons.settings") == Offset{20, -8}));
+    assert((migrated.at("buttons.events") == Offset{20, -8}));
+    assert((migrated.at("buttons.hyperspace") == Offset{-9, 3}));
+    assert(ReadLayout(WriteLayout(migrated)) == migrated);
+
     assert(ValidFile("hud.json") && ValidFile("My layout 2.json"));
     assert(!ValidFile("../hud.json") && !ValidFile("data/hud.json"));
     assert(!ValidFile("hud.exe") && !ValidFile("C:/hud.json"));

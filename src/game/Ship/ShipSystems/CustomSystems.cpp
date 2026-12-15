@@ -1,4 +1,5 @@
 #include "CustomSystems.h"
+#include "AEIISystemEffects.h"
 #include "RenderReactorBar.h"
 #include "AEIIHudLayout.h"
 #include "FTLGame.h"
@@ -226,11 +227,21 @@ void CustomMindSystem::ParseSystemNode(rapidxml::xml_node<char>* node)
     }
 }
 
-CustomMindSystem::MindLevel& CustomMindSystem::GetLevel(MindSystem* sys)
+CustomMindSystem::MindLevel CustomMindSystem::GetLevel(int power)
+{
+    using namespace AEIISystemEffects;
+    auto level = (power > 0 && static_cast<size_t>(power) <= levels.size()) ? levels[power - 1] : defaultLevel;
+    level.duration = Value(SYS_MIND, power, Effect::Duration, level.duration);
+    level.healthBoost = Value(SYS_MIND, power, Effect::AdditionalHP, level.healthBoost);
+    level.damageBoost = Value(SYS_MIND, power, Effect::DamageMultiplier, level.damageBoost);
+    return level;
+}
+
+CustomMindSystem::MindLevel CustomMindSystem::GetLevel(MindSystem* sys)
 {
     bool hacked = sys->iHackEffect >= 2 && sys->bUnderAttack;
     int power = hacked ? sys->healthState.first : sys->GetEffectivePower();
-    return (power > 0 && power - 1 < levels.size()) ? levels[power - 1] : defaultLevel;
+    return GetLevel(power);
 }
 
 // TODO, get the real value for those
@@ -285,12 +296,21 @@ void CustomCloneSystem::ParseSystemNode(rapidxml::xml_node<char>* node)
     }
 }
 
-CustomCloneSystem::CloneLevel& CustomCloneSystem::GetLevel(int power)
+CustomCloneSystem::CloneLevel CustomCloneSystem::GetLevel(int power)
 {
-    return (power > 0 && power - 1 < levels.size()) ? levels[power - 1] : defaultLevel;
+    using namespace AEIISystemEffects;
+    auto level = (power > 0 && static_cast<size_t>(power) <= levels.size()) ? levels[power - 1] : defaultLevel;
+    level.cloneSpeed = Value(SYS_CLONEBAY, power, Effect::CloneTime, level.cloneSpeed);
+    float jumpHeal;
+    if (Read(SYS_CLONEBAY, power, Effect::JumpHeal, jumpHeal))
+    {
+        level.jumpHP = static_cast<int>(jumpHeal);
+        level.jumpHPPercent = 0;
+    }
+    return level;
 }
 
-CustomCloneSystem::CloneLevel& CustomCloneSystem::GetLevel(CloneSystem* sys, bool passive)
+CustomCloneSystem::CloneLevel CustomCloneSystem::GetLevel(CloneSystem* sys, bool passive)
 {
     int power;
     if (passive) // Some clonebay effect do not require power
@@ -1410,7 +1430,7 @@ HOOK_METHOD(ShipSystem, GetEffectivePower, () -> int)
         boostPower = bLevelBoostable;
     }
 
-    return boostPower + iBatteryPower + powerState.first + iBonusPower;
+    return AEIISystemEffects::BoundedPower(this, boostPower + iBatteryPower + powerState.first + iBonusPower);
 }
 
 HOOK_METHOD(PowerManager, SetHacked, (bool activated) -> void)
@@ -1797,7 +1817,7 @@ HOOK_METHOD(MindSystem, ReleaseCrew, () -> void)
         G_->GetSoundControl()->PlaySoundMix("mindControlEnd", -1.0, false);
     }
     controlledCrew.clear();
-    CustomMindSystem::MindLevel& level = CustomMindSystem::GetLevel(this);
+    const CustomMindSystem::MindLevel level = CustomMindSystem::GetLevel(this);
     LockSystem(level.lock);
     controlTimer.first = controlTimer.second;
 }
@@ -1819,7 +1839,7 @@ HOOK_METHOD(MindSystem, OnLoop, () -> void)
     {
         ReleaseCrew();
     }
-    CustomMindSystem::MindLevel& level = CustomMindSystem::GetLevel(this);
+    const CustomMindSystem::MindLevel level = CustomMindSystem::GetLevel(this);
     while (level.count < controlledCrew.size())
     {
         controlledCrew.back()->SetMindControl(false);
@@ -1887,7 +1907,7 @@ HOOK_METHOD(MindSystem, InitiateMindControl, () -> void)
                                         (bSuperShields && crew->currentShipId != _shipObj.iShipId && _shipObj.HasEquipment("ZOLTAN_BYPASS") <= 0); }), //targetting other ship, with supershields and no bypass
                                     queuedCrew.end());
 
-    CustomMindSystem::MindLevel& level = CustomMindSystem::GetLevel(this);
+    const CustomMindSystem::MindLevel level = CustomMindSystem::GetLevel(this);
     unsigned int count = 0;
     while (count < level.count && !queuedCrew.empty() && GetEffectivePower() > 0)
     {
@@ -1928,9 +1948,10 @@ HOOK_METHOD(MindSystem, InitiateMindControl, () -> void)
 
 bool g_jumpClone = false;
 int g_checkCloneSpeed = 2;
+static int g_activeClonePower = 0;
 int g_clonePercentTooltipLevel = 0;
 CloneSystem* g_cloneSystem = nullptr;
-std::vector<float> vanillaCloneTime = {12.0, 9.0, 7.0};
+static constexpr float vanillaCloneTime[] = {12.f, 9.f, 7.f};
 
 // Rewritten to resolve Inline of CloneHealing and half inline on linux (thunk was inlined)
 HOOK_METHOD_PRIORITY(ShipManager, JumpArrive, 9999, () -> void)
@@ -2056,7 +2077,7 @@ HOOK_METHOD(CrewMember, DirectModifyHealth, (float heal) -> bool)
         CloneSystem* sys = G_->GetShipManager(iShipId)->cloneSystem;
         if (sys != nullptr)
         {
-            CustomCloneSystem::CloneLevel& pLevel = CustomCloneSystem::GetLevel(sys->healthState.first);
+            const CustomCloneSystem::CloneLevel pLevel = CustomCloneSystem::GetLevel(sys->healthState.first);
             heal = 0;
             if (pLevel.jumpHPPercent > 0)
             {
@@ -2086,8 +2107,8 @@ HOOK_METHOD(CrewMember, Clone, () -> void)
     if (sys != nullptr)
     {
 
-        CustomCloneSystem::CloneLevel& pLevel = CustomCloneSystem::GetLevel(sys, true);
-        CustomCloneSystem::CloneLevel& level = CustomCloneSystem::GetLevel(sys, false);
+        const CustomCloneSystem::CloneLevel pLevel = CustomCloneSystem::GetLevel(sys, true);
+        const CustomCloneSystem::CloneLevel level = CustomCloneSystem::GetLevel(sys, false);
 
         if (level.cloneHPPercent > 0)
         {
@@ -2115,8 +2136,12 @@ HOOK_METHOD(CloneSystem, OnLoop, () -> void)
 
     g_checkCloneSpeed = iLockCount > 0 ? -1 : 0;
     g_cloneSystem = this;
+    const bool hacked = iHackEffect >= 2 && bUnderAttack;
+    g_activeClonePower = hacked ? healthState.first : GetEffectivePower();
+    const AEIISystemEffects::NativePowerCap cap(this, 3);
     super();
     g_checkCloneSpeed = 2;
+    g_cloneSystem = nullptr;
 }
 
 HOOK_METHOD(CFPS, GetSpeedFactor, () -> float)
@@ -2126,27 +2151,27 @@ HOOK_METHOD(CFPS, GetSpeedFactor, () -> float)
 
     if (g_checkCloneSpeed < 2 && g_cloneSystem != nullptr)
     {
-        CustomCloneSystem::CloneLevel& level = CustomCloneSystem::GetLevel(g_cloneSystem, false);
-        CustomCloneSystem::CloneLevel& pLevel = CustomCloneSystem::GetLevel(g_cloneSystem, true);
+        const CustomCloneSystem::CloneLevel level = CustomCloneSystem::GetLevel(g_activeClonePower);
+        const CustomCloneSystem::CloneLevel pLevel = CustomCloneSystem::GetLevel(g_cloneSystem, true);
 
-        float cloneTimeMultiplier = 999.f;
-        if (level.cloneSpeed > 0) cloneTimeMultiplier = (g_cloneSystem->GetEffectivePower() - 1) < vanillaCloneTime.size() ? (float)vanillaCloneTime[g_cloneSystem->GetEffectivePower() - 1] / (float)level.cloneSpeed : 1.f;
+        const float cloneTimeMultiplier = level.cloneSpeed > 0
+            ? AEIISystemEffects::SafeLevel(vanillaCloneTime, g_activeClonePower) / level.cloneSpeed : 999.f;
 
         #ifdef WIN32 // OnLoop GetSpeedFactor order is inverted between windows and linux
-        if (g_checkCloneSpeed == 0 && g_cloneSystem->GetEffectivePower() > 0) // For the cloning progress
+        if (g_checkCloneSpeed == 0 && g_activeClonePower > 0) // For the cloning progress
         {
             speedFactor = speedFactor * cloneTimeMultiplier;
         }
-        else if (g_checkCloneSpeed == 1) // For the clone death
+        else if (g_checkCloneSpeed == 1 && pLevel.deathSpeed > 0) // For the clone death
         {
             speedFactor = speedFactor * 3.0 / pLevel.deathSpeed;
         }
         #else
-        if (g_checkCloneSpeed == 1 && g_cloneSystem->GetEffectivePower() > 0) // For the cloning progress
+        if (g_checkCloneSpeed == 1 && g_activeClonePower > 0) // For the cloning progress
         {
             speedFactor = speedFactor * cloneTimeMultiplier;
         }
-        else if (g_checkCloneSpeed == 1) // For the clone death
+        else if (g_checkCloneSpeed == 0 && pLevel.deathSpeed > 0) // For the clone death
         {
             speedFactor = speedFactor * 3.0 / pLevel.deathSpeed;
         }
@@ -2172,7 +2197,8 @@ HOOK_STATIC(CloneSystem, GetCloneTime, (int level) -> int)
 {
     LOG_HOOK("HOOK_STATIC -> CloneSystem::GetCloneTime -> Begin (CustomSystems.cpp)\n")
 
-    CustomCloneSystem::CloneLevel& glevel = CustomCloneSystem::GetLevel(level);
+    if (g_cloneSystem) return static_cast<int>(AEIISystemEffects::SafeLevel(vanillaCloneTime, level));
+    const CustomCloneSystem::CloneLevel glevel = CustomCloneSystem::GetLevel(level);
     return (int)glevel.cloneSpeed;
 }
 
@@ -2180,7 +2206,7 @@ HOOK_STATIC(CloneSystem, GetJumpHealth, (int level) -> int)
 {
     LOG_HOOK("HOOK_STATIC -> CloneSystem::GetJumpHealth -> Begin (CustomSystems.cpp)\n")
 
-    CustomCloneSystem::CloneLevel& glevel = CustomCloneSystem::GetLevel(level);
+    const CustomCloneSystem::CloneLevel glevel = CustomCloneSystem::GetLevel(level);
     return glevel.jumpHP;
 }
 
@@ -2192,7 +2218,7 @@ HOOK_METHOD(TextLibrary, GetText, (const std::string &name, const std::string &l
 
     if (name == "clone_full")
     {
-        CustomCloneSystem::CloneLevel& glevel = CustomCloneSystem::GetLevel(g_clonePercentTooltipLevel);
+        const CustomCloneSystem::CloneLevel glevel = CustomCloneSystem::GetLevel(g_clonePercentTooltipLevel);
         if (glevel.jumpHPPercent > 0)
         {
             size_t pos = ret.find("\\2");
@@ -2202,7 +2228,7 @@ HOOK_METHOD(TextLibrary, GetText, (const std::string &name, const std::string &l
     }
     if ((name == "clonebay_health" || name == "clonebay_damaged") && G_->GetShipManager(0)->cloneSystem != nullptr)
     {
-        CustomCloneSystem::CloneLevel& glevel = CustomCloneSystem::GetLevel(G_->GetShipManager(0)->cloneSystem->healthState.first);
+        const CustomCloneSystem::CloneLevel glevel = CustomCloneSystem::GetLevel(G_->GetShipManager(0)->cloneSystem->healthState.first);
         if (glevel.jumpHPPercent > 0)
         {
             size_t pos = ret.find("\\1");

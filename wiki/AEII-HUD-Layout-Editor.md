@@ -69,7 +69,7 @@ Im konfigurierten Crew-Manifest erscheinen zusätzliche Seiten, sobald der beleg
     "elements": {
         "resources": {"x": 44, "y": 17},
         "buttons.hyperspace": {"x": -38, "y": -12},
-        "buttons.bottomRight": {"x": -20, "y": 0},
+        "buttons.settings": {"x": -20, "y": 0},
         "systems": {"x": 16, "y": -8}
     }
 }
@@ -97,7 +97,7 @@ Für einen Mod die exportierte Datei nach `data/hud.json` kopieren, in `data/hyp
 | `buttons.ship` | Schiffsschaltfläche |
 | `buttons.store` | Shopschaltfläche |
 | `buttons.settings` | Einstellungen |
-| `buttons.bottomRight` | Lupenschaltfläche und weitere rechts unten platzierte Einstellungen und Eventbuttons |
+| `buttons.events` | Zusätzliche Eventbuttons unten rechts |
 | `buttons.hyperspace` | Hyperspace-Lupe einschließlich Hintergrund, Icon, Eingabe und Tooltip |
 | `buttons.autofire` | Kleine Autofire-Schaltfläche bei kurzen Waffenleisten |
 | `enemy.status` | Gegnerstatus aus dem nativen Statusrenderer und Hyperspace-Hüllenwerte |
@@ -165,3 +165,49 @@ Der Layoutmanager speichert die benannten Dateien und die aktuell aktiven Versä
 - Der JSON-Parser und die Testquelle wurden mit Boost-Headern für beide Plattformen zu Objektdateien kompiliert. Unter WebAssembly liefen auch JSON-Rundlauf, leeres Layout, unbekannte IDs, unzulässige Dateinamen und die Ablehnung fehlerhafter Eingaben mit Exitcode 0. Für die Exception-Behandlung verwendet dieser isolierte Test eine temporär gebaute WASI-C++-Laufzeit außerhalb des Repositorys.
 - Das XML-Beispiel wurde geparst. Der Vergleich mit dem vorherigen Stand bestätigt dieselben aktiven XML-Werte. Die neuen Hook-Deklarationen wurden mit den ZHL-Dateien für Windows, Linux x86/x86-64 und macOS abgeglichen.
 - Die vollständige CMake-Konfiguration stoppt bei der Hook-Generierung, weil kein Lua-Interpreter verfügbar ist. Die nativen HUD-Hooks, Darstellung, Klickbereiche, Dateischreibvorgänge im Spiel, Auflösungswechsel und Spielstandwechsel bleiben zur Spielprüfung offen.
+
+## Eingabe- und Auswahlkorrekturen vom 15. Dezember 2026
+
+Koordinatenfelder verwenden ein eigenes natives FTL-TextInput-Objekt. Zeichen kommen
+über OnTextInput und die INPUT_TEXT-Ereignisse. Die bisherige Umrechnung von
+SDLKey-Werten in Ziffern wurde durch diesen Weg ersetzt. Bearbeitungskommandos
+verwenden OnTextEvent wie die Hyperspace-Konsole. Die Konsole behält ihr eigenes
+TextInput-Objekt.
+
+Die Felder ΔX und ΔY bearbeiten relative Offsets zur Standardposition. Das
+Eigenschaftenfenster zeigt zusätzlich die absolute linke obere Ecke der erfassten
+Hitbox, deren Breite und Höhe sowie den Sichtbarkeitsstatus. Bei gruppierten
+Widgets beschreibt diese Ecke die gesamte Gruppe.
+
+Strg+Linksklick ergänzt oder entfernt ein Element aus der Mehrfachauswahl.
+Shift+Linksklick bleibt ebenfalls verfügbar. Ein Klick auf eine bestehende Auswahl
+erhält diese für gemeinsames Ziehen. Bei überlappenden erfassten Widgets entscheidet
+der zuletzt erfasste Renderaufruf. Hit-Test und Rahmen berücksichtigen Änderungen
+der Offsets vor dem nächsten vollständig publizierten Frame.
+
+Die Elementliste zeigt bis zu zwanzig Zeilen und scrollt mit dem Mausrad.
+Ein gefüllter Punkt kennzeichnet ein aktuell erfasstes Element, ein leerer Punkt
+ein momentan unsichtbares Element.
+
+### Untere rechte Buttons und alte Layouts
+
+Settings und Hyperspace verwenden jeweils ausschließlich ihren eigenen Offset.
+Zusätzliche Event-Buttons unten rechts verwenden die ID buttons.events.
+Beim Einlesen einer alten buttons.bottomRight-ID werden deren Offsets auf
+buttons.settings, buttons.hyperspace und buttons.events übertragen.
+Explizite Einzelwerte haben Vorrang. Die Gruppen-ID wird aus dem eingelesenen
+Zustand entfernt. JSON-Version 1 und relative Offsetwerte bleiben erhalten.
+
+### Stand der vollständigen Widget-Aufteilung
+
+Die Registry enthält weiterhin die Gruppen ship.status, resources, crew, systems
+und enemy.status. Ihre vollständige Aufteilung, getrennte Waffen- und Drohnenslots,
+einzelne Systemleitungen, einklappbare Kategorien und ein Suchfeld sind offen.
+Die nativen Statusrenderer zeichnen mehrere Komponenten gemeinsam. Für deren
+Aufteilung müssen Rendering und Eingabe gemeinsam angepasst werden.
+Das aktuelle Update erfüllt diesen Teil des gewünschten Widget-Umbaus noch nicht.
+
+Die Änderung der Texteingabe und die Darstellung im Spiel müssen mit deutschem
+Tastaturlayout, Nummernblock, Zwischenablage, Textauswahl und unterschiedlichen
+Fenstermodi ingame geprüft werden. Der vollständige Fork-Build ist lokal durch
+den fehlenden Lua-Interpreter für die Binding-Generierung blockiert.

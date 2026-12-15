@@ -81,8 +81,6 @@ namespace
             return "Level exceeds native display capacity.";
         if (id == SYS_TEMPORAL && value > original && !TemporalSystemParser::SupportsLevel(value))
             return "Temporal speed and slow definitions are required for additional levels.";
-        if (id == SYS_MIND && value > original && !CustomMindSystem::SupportsLevel(value))
-            return "Missing mind control level definition.";
         return {};
     }
 
@@ -352,6 +350,53 @@ int AEIIShipLimits::RandomCrew(int count)
     return added;
 }
 
+namespace
+{
+    void ChangeReactor(const AEIILimitRules::ReactorRequest &request)
+    {
+        using Request = AEIILimitRules::ReactorRequest;
+        auto ship = Player();
+        if (!ship || loadingGame)
+        {
+            Report("No active player ship.");
+            return;
+        }
+        auto manager = PowerManager::GetPowerManager(ship->iShipId);
+        auto &power = manager->currentPower;
+        const int limit = AEIILimits::Reactor(ship);
+        if (request.mode == Request::Status || request.mode == Request::Limit)
+        {
+            Report((request.mode == Request::Status ? "Reactor level " + std::to_string(power.second) + ", limit " :
+                "Reactor limit ") + std::to_string(limit) + ".");
+            return;
+        }
+        const long long target = request.Target(power.second, limit);
+        if (target < 0 || target > limit)
+        {
+            Report("Reactor level must be between 0 and " + std::to_string(limit) + ".");
+            return;
+        }
+
+        // Release allocations through the native system path so weapons,
+        // drones and queued system power stay in sync with their HUD.
+        for (auto it = ship->vSystemList.rbegin(); it != ship->vSystemList.rend() && power.first > target; ++it)
+        {
+            auto system = *it;
+            if (!system || !system->GetNeedsPower()) continue;
+            int allocated = std::max(0, system->powerState.first) + std::max(0, system->iBatteryPower);
+            while (allocated-- > 0 && power.first > target && system->powerState.first > 0)
+                if (!system->DecreasePower(true)) break;
+        }
+        if (power.first > target)
+        {
+            Report("Reactor level unchanged. Some allocated power could not be released.");
+            return;
+        }
+        power.second = static_cast<int>(target);
+        Report("Reactor level " + std::to_string(power.second) + ", limit " + std::to_string(limit) + ".");
+    }
+}
+
 bool AEIILimits::Command(const std::string &input)
 {
     AEIILimitRules::Command command;
@@ -362,6 +407,11 @@ bool AEIILimits::Command(const std::string &input)
         return true;
     }
     const auto &name = command.name;
+    if (name == "REACTOR")
+    {
+        ChangeReactor(command.reactor);
+        return true;
+    }
     const int value = command.value;
     if (name == "RANDCREW")
     {

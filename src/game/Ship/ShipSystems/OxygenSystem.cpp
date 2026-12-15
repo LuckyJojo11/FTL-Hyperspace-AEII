@@ -1,5 +1,6 @@
 #include "OxygenSystem.h"
 #include "CustomOptions.h"
+#include "AEIISystemEffects.h"
 
 HOOK_METHOD_PRIORITY(OxygenSystem, GetRefillSpeed, 9999, () -> float)
 {
@@ -17,6 +18,9 @@ HOOK_METHOD_PRIORITY(OxygenSystem, GetRefillSpeed, 9999, () -> float)
     }
 
     const int systemPower = GetEffectivePower();
+    float oxygenPerSecond;
+    if (AEIISystemEffects::Read(SYS_OXYGEN, systemPower, AEIISystemEffects::Effect::OxygenPerSecond, oxygenPerSecond))
+        return oxygenPerSecond * speed / 16.f;
     const bool oxygenFixEnabled = CustomOptionsManager::GetInstance()->oxygenRefillFix.currentValue;
     if(oxygenFixEnabled)
     {
@@ -50,7 +54,7 @@ HOOK_METHOD_PRIORITY(OxygenSystem, OnLoop, 9999, () -> void)
     }
 
     // Total oxygen as a fraction of the maximum possible (size * 100)
-    fTotalOxygen = total / (oxygenLevels.size() * 100.0F);
+    fTotalOxygen = oxygenLevels.empty() ? 0.f : total / (oxygenLevels.size() * 100.0F);
 
     // Balance adjacent rooms
     RedistributeOxygen();
