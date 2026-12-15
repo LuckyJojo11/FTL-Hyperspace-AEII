@@ -225,7 +225,11 @@ bool AEIIHud::Command(CommandGui *gui, const std::string &command)
     if (verb == "hudeditor")
     {
         if (name.empty()) StartEditor(gui);
-        else Message("Usage: HUDEDITOR");
+        else if (Key(name) == "close") CloseEditor();
+        else if (Key(name) == "status") EditorStatus();
+        else if (Key(name) == "debug on") SetEditorDebug(true);
+        else if (Key(name) == "debug off") SetEditorDebug(false);
+        else Message("Usage: HUDEDITOR [CLOSE|STATUS|DEBUG ON|DEBUG OFF]");
         return true;
     }
     const auto key = Key(name);

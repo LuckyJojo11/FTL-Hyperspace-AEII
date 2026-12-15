@@ -67,19 +67,15 @@ void SystemControl::RButtonUp(int mX, int mY, bool shiftHeld)
 HOOK_METHOD(CEvent, OnEvent, (const InputEvent* inputEvent) -> void)
 {
     LOG_HOOK("HOOK_METHOD -> CEvent::OnEvent -> Begin (Input.cpp)\n")
-    if (AEIIHud::Editing() && (inputEvent->type == InputEventType::INPUT_EVENT_TOUCH
-        || inputEvent->type == InputEventType::INPUT_EVENT_JOYSTICK)) return;
+    if (!inputEvent) return super(inputEvent);
+    auto app = G_->GetCApp();
+    if (app && static_cast<CEvent*>(app) == this && AEIIHud::RouteEditorEvent(*app, *inputEvent, "CEvent::OnEvent")) return;
     if (inputEvent->type == InputEventType::INPUT_EVENT_MOUSE)
     {
         MouseInputEvent *mEvent = (MouseInputEvent*)(&inputEvent->event);
 
         if (mEvent->scroll != 0.f)
         {
-            if (AEIIHud::Editing())
-            {
-                AEIIHud::Scroll(mEvent->scroll);
-                return;
-            }
             // lua callback
             auto context = Global::GetInstance()->getLuaContext();
             lua_pushnumber(context->GetLua(), mEvent->scroll);

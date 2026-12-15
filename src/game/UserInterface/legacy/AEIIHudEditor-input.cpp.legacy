@@ -1,0 +1,115 @@
+void AEIIHud::DrawEditor()
+{
+    if (!Editing()) return;
+    editor.visible.swap(editor.incoming);
+    editor.incoming.clear();
+    editor.displayedPositions = Current().positions;
+    editor.subsystems.swap(editor.currentSubsystems);
+    editor.currentSubsystems.clear();
+    const auto color = CSurface::GL_GetColor();
+    if (editor.page == Page::Edit) DrawSelection();
+    else DrawMenu();
+
+    if (!editor.notice.empty())
+    {
+        Box({16, 665, 1248, 42});
+        CSurface::GL_SetColor(COLOR_WHITE);
+        freetype::easy_printAutoNewlines(10, 25.f, 671.f, 1216, editor.notice);
+    }
+    CSurface::GL_SetColor(color);
+}
+
+HOOK_METHOD_PRIORITY(CApp, OnKeyDown, 99999, (SDLKey key) -> void)
+{
+    if (!AEIIHud::Editing()) return super(key);
+    if (key == SDLK_LSHIFT || key == SDLK_RSHIFT) shift_held = true;
+    if (key == SDLK_LCTRL || key == SDLK_RCTRL) lCtrl = true;
+    HandleKey(key, shift_held, lCtrl);
+}
+
+HOOK_METHOD_PRIORITY(CApp, OnKeyUp, 99999, (SDLKey key) -> void)
+{
+    if (!AEIIHud::Editing()) return super(key);
+    if (key == SDLK_LSHIFT || key == SDLK_RSHIFT) shift_held = false;
+    if (key == SDLK_LCTRL || key == SDLK_RCTRL) lCtrl = false;
+}
+
+HOOK_METHOD_PRIORITY(CApp, OnTextInput, 99999, (int ch) -> void)
+{
+    if (!AEIIHud::Editing()) return super(ch);
+    if (editor.field == Field::None || editor.input.size() >= 53) return;
+    const bool number = ch == '-' || (ch >= '0' && ch <= '9');
+    const bool name = ch == ' ' || ch == '_' || ch == '.'
+        || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
+    if (number || (editor.field == Field::Filename && name)) editor.input.push_back(static_cast<char>(ch));
+}
+
+HOOK_METHOD_PRIORITY(CApp, OnTextEvent, 99999, (CEvent::TextEvent event) -> void)
+{
+    if (!AEIIHud::Editing()) super(event);
+}
+
+HOOK_METHOD_PRIORITY(CApp, OnMouseMove, 99999, (int x, int y, int dx, int dy, bool left, bool right, bool middle) -> void)
+{
+    if (!AEIIHud::Editing()) return super(x, y, dx, dy, left, right, middle);
+    editor.pointer = TranslateMouse(x, y);
+    G_->GetMouseControl()->position = editor.pointer;
+    if (editor.dragging && left)
+        Move(editor.dragStart, editor.pointer.x - editor.dragOrigin.x, editor.pointer.y - editor.dragOrigin.y);
+    else EndDrag();
+}
+
+HOOK_METHOD_PRIORITY(CApp, OnLButtonDown, 99999, (int x, int y) -> void)
+{
+    if (!AEIIHud::Editing()) return super(x, y);
+    editor.pointer = TranslateMouse(x, y);
+    Click(editor.pointer, shift_held);
+}
+
+HOOK_METHOD_PRIORITY(CApp, OnLButtonUp, 99999, (int x, int y) -> void)
+{
+    if (!AEIIHud::Editing() && !editor.swallowRelease) return super(x, y);
+    editor.swallowRelease = false;
+    EndDrag();
+}
+
+HOOK_METHOD_PRIORITY(CApp, OnRButtonDown, 99999, (int x, int y) -> void)
+{
+    if (!AEIIHud::Editing()) super(x, y);
+}
+
+HOOK_METHOD_PRIORITY(CApp, OnRButtonUp, 99999, (int x, int y) -> void)
+{
+    if (!AEIIHud::Editing()) super(x, y);
+}
+
+HOOK_METHOD_PRIORITY(CApp, OnMButtonDown, 99999, (int x, int y) -> void)
+{
+    if (!AEIIHud::Editing()) super(x, y);
+}
+
+HOOK_METHOD_PRIORITY(CApp, OnLoop, 99999, () -> void)
+{
+    if (AEIIHud::Editing())
+    {
+        if (gui != editor.gui || menu.bOpen || !world || !world->bStartedGame || gui->gameOverScreen.bOpen) Stop();
+        else gui->bPaused = true;
+    }
+    super();
+}
+
+HOOK_METHOD_PRIORITY(WorldManager, LoadGame, 99999, (const std::string &file) -> void)
+{
+    if (AEIIHud::Editing())
+    {
+        editor.history.Discard(Current());
+        Stop();
+    }
+    super(file);
+}
+
+HOOK_METHOD_PRIORITY(MouseControl, OnRender, 99999, () -> void)
+{
+    AEIIHud::DrawEditor();
+    super();
+}

@@ -1,6 +1,11 @@
 #include "AEIIHudLayout.h"
+#include "AEIIHudInputState.h"
 #include "CommandConsole.h"
 #include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <exception>
 #include <set>
 
 namespace
@@ -40,29 +45,48 @@ namespace
         CommandGui *gui = nullptr;
         bool paused = false;
         bool autoPaused = false;
-        bool dragging = false;
-        bool swallowRelease = false;
+        bool console = false;
+        bool firstMove = true;
+        bool firstDraw = true;
+        std::chrono::steady_clock::time_point lastDraw;
         bool controls = true;
         Page page = Page::Edit;
         Field field = Field::None;
         State dragStart;
         EditHistory history;
         std::set<std::string> selected;
-        std::string primary, input, notice;
+        std::string primary, input, notice, hover;
         Point pointer{0, 0}, dragOrigin{0, 0};
         std::map<std::string, Bounds> incoming, visible;
         Positions displayedPositions;
         std::vector<Bounds> currentSubsystems, subsystems;
         int layoutPage = 0;
     } editor;
+    PointerCapture pointerCapture;
+    EditorFrames frames;
+    bool frameOpen = false;
+    bool debugEditor = false;
+    bool escapeHeld = false;
+    std::set<SDLKey> capturedKeys;
+
+    void Debug(const char *event)
+    {
+        if (debugEditor) hs_log_file("[AEII HUD input] %s\n", event);
+    }
+
+    bool ConsoleOpen()
+    {
+        return editor.gui && editor.console && editor.gui->inputBox.bOpen;
+    }
 
     constexpr Bounds sidebar{16, 105, 296, 55 + elementCount * 22};
     constexpr Bounds panel{408, 120, 464, 420};
+    constexpr Bounds closeButton{1110, 68, 153, 27};
 
     const char *const menu[] = {
         "Bearbeitung fortsetzen", "Layout speichern", "Layout speichern unter …",
         "Layout wechseln", "Rückgängig", "Wiederholen", "Originallayout wiederherstellen",
-        "Änderungen verwerfen", "Editor verlassen"
+        "Änderungen verwerfen", "Konsole öffnen", "Editor verlassen"
     };
 
     Bounds MenuRow(int row)
@@ -104,9 +128,10 @@ namespace
 
     void EndDrag()
     {
-        if (!editor.dragging) return;
-        editor.dragging = false;
+        if (!pointerCapture.dragging) return;
+        pointerCapture.EndDrag();
         Commit(std::move(editor.dragStart));
+        Debug("Drag beendet");
     }
 
     void History(bool redo)
@@ -123,6 +148,7 @@ namespace
         else if (!id.empty()) editor.selected.insert(id);
         editor.primary = editor.selected.count(id) ? id : editor.selected.empty() ? "" : *editor.selected.begin();
         editor.field = Field::None;
+        if (debugEditor) hs_log_file("[AEII HUD input] Auswahl %s (%zu)\n", editor.primary.c_str(), editor.selected.size());
     }
 
     std::string Hit(Point point)
@@ -206,22 +232,27 @@ namespace
         }
     }
 
-    void Stop()
+    void Stop(const char *reason, bool remember = true)
     {
-        EndDrag();
+        if (!editor.gui) return;
         auto app = G_->GetCApp();
-        const bool sameGui = app && app->gui == editor.gui;
+        auto owner = editor.gui;
+        const bool sameGui = app && app->gui == owner;
+        const bool closeConsole = sameGui && ConsoleOpen();
+        // Release ownership before native calls or allocations that can fail.
+        editor.gui = nullptr;
+        pointerCapture.EndDrag();
         if (sameGui)
         {
-            editor.gui->bPaused = editor.paused;
-            editor.gui->bAutoPaused = editor.autoPaused;
+            owner->bPaused = editor.paused;
+            owner->bAutoPaused = editor.autoPaused;
         }
-        const bool swallowRelease = editor.swallowRelease;
-        const auto mouse = editor.pointer;
+        if (debugEditor)
+            hs_log_file("[AEII HUD input] Editor beendet (%s), Sperre aus, Pause %d/%d\n",
+                reason, int(editor.paused), int(editor.autoPaused));
+        if (sameGui && closeConsole) owner->inputBox.TextEvent(CEvent::TEXT_CANCEL);
         editor = Editor{};
-        editor.swallowRelease = swallowRelease;
-        if (sameGui && !app->menu.bOpen) app->gui->MouseMove(mouse.x, mouse.y);
-        Remember();
+        if (remember) Remember();
     }
 
     void AcceptField()
@@ -255,7 +286,7 @@ namespace
 
     void ClickMenu(int x, int y)
     {
-        for (int i = 0; i < 9; ++i)
+        for (int i = 0; i < 10; ++i)
         {
             if (!MenuRow(i).Contains(x, y)) continue;
             switch (i)
@@ -272,7 +303,13 @@ namespace
                 editor.page = Page::Edit;
                 editor.notice = "Änderungen dieser Sitzung verworfen.";
                 break;
-            case 8: Stop(); break;
+            case 8:
+                EndDrag();
+                editor.gui->inputBox.StartInput();
+                editor.console = editor.gui->inputBox.bOpen;
+                Debug(editor.console ? "Konsole geöffnet" : "Konsole konnte nicht geöffnet werden");
+                break;
+            case 9: Stop("Menü"); break;
             }
             return;
         }
@@ -280,9 +317,9 @@ namespace
 
     void Click(Point p, bool shift)
     {
-        editor.swallowRelease = true;
         const int x = p.x;
         const int y = p.y;
+        if (closeButton.Contains(x, y)) return Stop("Schließen");
         if (editor.page == Page::Menu) return ClickMenu(x, y);
         if (editor.page == Page::SaveAs)
         {
@@ -330,14 +367,15 @@ namespace
         const auto rect = Inspector();
         if (editor.controls && !editor.primary.empty() && rect.Contains(x, y))
         {
-            if (y >= rect.y + 94)
+            if (Bounds{rect.x + 6, rect.y + 96, rect.w - 12, 29}.Contains(x, y))
             {
                 auto previous = Current();
                 for (const auto &id : editor.selected) Current().positions.erase(id);
                 Commit(std::move(previous));
                 editor.field = Field::None;
             }
-            else if (y >= rect.y + 59)
+            else if (Bounds{rect.x + 6, rect.y + 59, 135, 29}.Contains(x, y)
+                || Bounds{rect.x + 147, rect.y + 59, 135, 29}.Contains(x, y))
             {
                 editor.field = x < rect.x + rect.w / 2 ? Field::X : Field::Y;
                 editor.input.clear();
@@ -350,24 +388,42 @@ namespace
         {
             editor.dragStart = Current();
             editor.dragOrigin = p;
-            editor.dragging = true;
+            pointerCapture.BeginDrag();
+            Debug("Drag begonnen");
         }
     }
 
-    void HandleKey(SDLKey key, bool shift, bool ctrl)
+    void HandleKey(SDLKey key, bool shift, bool ctrl, bool repeat)
     {
         if (key == Settings::GetHotkey("console"))
         {
+            if (repeat) return;
             EndDrag();
             editor.field = Field::None;
             editor.page = editor.page == Page::Edit ? Page::Menu : Page::Edit;
+            Debug(editor.page == Page::Menu ? "Editormenü geöffnet" : "Editormenü geschlossen");
             return;
         }
         if (editor.field != Field::None)
         {
-            if (key == SDLK_RETURN) AcceptField();
+            if ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && !repeat) AcceptField();
             else if (key == SDLK_BACKSPACE && !editor.input.empty()) editor.input.pop_back();
             else if (key == SDLK_ESCAPE) editor.field = Field::None;
+            else if (!ctrl && editor.input.size() < 53)
+            {
+                char ch = 0;
+                if (key >= SDLK_0 && key <= SDLK_9) ch = '0' + (key - SDLK_0);
+                else if (key >= SDLK_KP0 && key <= SDLK_KP9) ch = '0' + (key - SDLK_KP0);
+                else if (key == SDLK_MINUS || key == SDLK_KP_MINUS)
+                    ch = shift && editor.field == Field::Filename ? '_' : '-';
+                else if (editor.field == Field::Filename)
+                {
+                    if (key >= SDLK_a && key <= SDLK_z) ch = (shift ? 'A' : 'a') + (key - SDLK_a);
+                    else if (key == SDLK_SPACE) ch = ' ';
+                    else if (key == SDLK_PERIOD) ch = '.';
+                }
+                if (ch) editor.input.push_back(ch);
+            }
             return;
         }
 
@@ -380,7 +436,7 @@ namespace
             return;
         }
         if (editor.page != Page::Edit) return;
-        if (key == SDLK_TAB) editor.controls = !editor.controls;
+        if (key == SDLK_TAB && !repeat) editor.controls = !editor.controls;
         if (editor.selected.empty()) return;
         const int step = shift ? 10 : 1;
         const int dx = key == SDLK_LEFT ? -step : key == SDLK_RIGHT ? step : 0;
@@ -423,10 +479,18 @@ namespace
                     selected ? GL_Color(1.f, .85f, .43f, .95f) : GL_Color(.68f, .85f, .75f, .82f),
                     selected ? 2.f : 1.f);
         }
+        if (!hover.empty() && (!editor.controls || !sidebar.Contains(editor.pointer.x, editor.pointer.y))
+            && (editor.primary.empty() || !editor.controls || !Inspector().Contains(editor.pointer.x, editor.pointer.y)))
+        {
+            const Bounds tip{std::max(0, std::min(editor.pointer.x + 14, 1018)),
+                std::max(0, std::min(editor.pointer.y + 20, 688)), 262, 25};
+            Box(tip);
+            Text(tip.x + 6, tip.y + 4, LabelOf(hover));
+        }
         if (!editor.controls) return;
         Box(sidebar);
         Text(sidebar.x + 13, sidebar.y + 9, "HUD-Layout", 12);
-        Text(sidebar.x + 13, sidebar.y + 29, "Konsolentaste: Menü   Tab: Liste ausblenden");
+        Text(sidebar.x + 13, sidebar.y + 29, "Konsolentaste: Menü   Strg+Esc: Beenden");
         for (int i = 0; i < elementCount; ++i)
             Row(ElementRow(i), elements[i].label, editor.selected.count(elements[i].id) != 0);
 
@@ -447,7 +511,7 @@ namespace
         Text(panel.x + 15, panel.y + 15, "HUD-Layout  /  " + Current().name, 12);
         if (editor.page == Page::Menu)
         {
-            for (int i = 0; i < 9; ++i) Row(MenuRow(i), menu[i]);
+            for (int i = 0; i < 10; ++i) Row(MenuRow(i), menu[i]);
         }
         else if (editor.page == Page::SaveAs)
         {
@@ -485,21 +549,75 @@ bool AEIIHud::Editing() { return editor.gui != nullptr; }
 
 void AEIIHud::StartEditor(CommandGui *gui)
 {
-    if (Editing()) return;
-    if (!gui || !gui->shipComplete || !gui->shipComplete->shipManager || gui->gameOverScreen.bOpen
+    if (Editing()) return Message("HUD editor is already open.");
+    auto app = G_->GetCApp();
+    auto mouse = G_->GetMouseControl();
+    if (!app || app->menu.bOpen || !app->world || !app->world->bStartedGame || !mouse
+        || !gui || app->gui != gui || !gui->shipComplete || !gui->shipComplete->shipManager || gui->gameOverScreen.bOpen
+        || gui->menuBox.bOpen || gui->optionsBox.bOpen
         || gui->choiceBox.bOpen || gui->bHideUI || gui->shipComplete->shipManager->bJumping)
     {
         Message("Open the editor from the flight HUD.");
         return;
     }
-    editor = Editor{};
+    try
+    {
+        editor = Editor{};
+        editor.history.Begin(Current());
+        editor.pointer = mouse->position;
+        mouse->SetTooltip("");
+        mouse->bForceTooltip = false;
+    }
+    catch (const std::exception &error)
+    {
+        hs_log_file("[AEII HUD] Initialisierung fehlgeschlagen: %s\n", error.what());
+        return;
+    }
+    frames = {};
+    editor.lastDraw = std::chrono::steady_clock::now();
     editor.gui = gui;
     editor.paused = gui->bPaused;
     editor.autoPaused = gui->bAutoPaused;
-    editor.history.Begin(Current());
-    editor.pointer = G_->GetMouseControl()->position;
-    G_->GetMouseControl()->SetTooltip("");
     gui->bPaused = true;
+    if (debugEditor)
+        hs_log_file("[AEII HUD input] Editor aktiv, Sperre an, Pause vorher %d/%d\n",
+            int(editor.paused), int(editor.autoPaused));
+}
+
+void AEIIHud::CloseEditor()
+{
+    if (Editing()) Stop("Kommando");
+    Message("HUD editor closed.");
+}
+
+void AEIIHud::EditorStatus()
+{
+    const char *page = "closed";
+    if (Editing())
+    {
+        switch (editor.page)
+        {
+        case Page::Edit: page = "edit"; break;
+        case Page::Menu: page = "menu"; break;
+        case Page::Layouts: page = "layouts"; break;
+        case Page::SaveAs: page = "export"; break;
+        case Page::Confirm: page = "confirm reset"; break;
+        }
+    }
+    Message(std::string("HUD editor ") + (Editing() ? "active" : "closed")
+        + ", layout " + Current().name + ", console " + (ConsoleOpen() ? "open" : "closed")
+        + ", view " + page
+        + ", captured input " + (Editing() ? "on" : "off")
+        + ", elements " + std::to_string(editor.visible.size())
+        + ", selection " + (editor.primary.empty() ? "-" : editor.primary)
+        + ", dragging " + (pointerCapture.dragging ? "yes" : "no")
+        + ", debug " + (debugEditor ? "on" : "off"));
+}
+
+void AEIIHud::SetEditorDebug(bool enabled)
+{
+    debugEditor = enabled;
+    Message(enabled ? "HUD editor debug on." : "HUD editor debug off.");
 }
 
 void AEIIHud::Message(const std::string &message)
@@ -541,118 +659,415 @@ void AEIIHud::RecordSubsystem(Bounds bounds)
     if (Editing()) editor.currentSubsystems.push_back(bounds);
 }
 
-void AEIIHud::DrawEditor()
+namespace
 {
-    if (!Editing()) return;
-    editor.visible.swap(editor.incoming);
-    editor.incoming.clear();
-    editor.displayedPositions = Current().positions;
-    editor.subsystems.swap(editor.currentSubsystems);
-    editor.currentSubsystems.clear();
-    const auto color = CSurface::GL_GetColor();
-    if (editor.page == Page::Edit) DrawSelection();
-    else DrawMenu();
-
-    if (!editor.notice.empty())
+    void DrawEditorLayer(bool cursor)
     {
-        Box({16, 665, 1248, 42});
-        CSurface::GL_SetColor(COLOR_WHITE);
-        freetype::easy_printAutoNewlines(10, 25.f, 671.f, 1216, editor.notice);
+        if (!AEIIHud::Editing() || !frameOpen || !frames.Claim(cursor)) return;
+        editor.lastDraw = std::chrono::steady_clock::now();
+        if (editor.firstDraw)
+        {
+            Debug(cursor ? "Overlay im Cursorpfad" : "Overlay nach RenderStatic");
+            editor.firstDraw = false;
+        }
+        const auto color = CSurface::GL_GetColor();
+        try
+        {
+            if (!ConsoleOpen())
+            {
+                if (editor.page == Page::Edit) DrawSelection();
+                else DrawMenu();
+            }
+            Box(closeButton);
+            Row(closeButton, "Schließen  (Strg+Esc)");
+            if (!editor.notice.empty())
+            {
+                Box({16, 665, 1248, 42});
+                CSurface::GL_SetColor(COLOR_WHITE);
+                freetype::easy_printAutoNewlines(10, 25.f, 671.f, 1216, editor.notice);
+            }
+            // The overlay can cover the normal software cursor on opaque panels.
+            const auto p = editor.pointer;
+            CSurface::GL_DrawRect(p.x - 4, p.y, 9, 1, COLOR_WHITE);
+            CSurface::GL_DrawRect(p.x, p.y - 4, 1, 9, COLOR_WHITE);
+        }
+        catch (const std::exception &error)
+        {
+            CSurface::GL_SetColor(color);
+            hs_log_file("[AEII HUD] Overlay fehlgeschlagen: %s\n", error.what());
+            Stop("Renderfehler", false);
+            return;
+        }
+        CSurface::GL_SetColor(color);
     }
-    CSurface::GL_SetColor(color);
+
+    bool IsFlight(const CApp &app)
+    {
+        return app.gui && app.gui == editor.gui && app.world && app.world->bStartedGame
+            && !app.menu.bOpen && !app.langChooser.bOpen && !app.gui->bHideUI
+            && !app.gui->choiceBox.bOpen && !app.gui->gameOverScreen.bOpen
+            && !app.gui->menuBox.bOpen && !app.gui->optionsBox.bOpen;
+    }
+
+    // Same conversion as the existing crew and system input hooks.
+    Point ToHud(const CApp &app, int x, int y)
+    {
+        return Point(HudCoordinate(x, app.x_bar, app.mouseModifier_x, app.modifier_x),
+            HudCoordinate(y, app.y_bar, app.mouseModifier_y, app.modifier_y));
+    }
+
+    enum class MouseAction { Move, Press, Release };
+    bool RoutePointer(CApp &app, MouseAction action, int x, int y, const char *source)
+    {
+        if (!AEIIHud::Editing())
+        {
+            if (action == MouseAction::Press) pointerCapture.Release();
+            return action == MouseAction::Release && pointerCapture.Release();
+        }
+
+        editor.pointer = ToHud(app, x, y);
+        if (auto mouse = G_->GetMouseControl()) mouse->position = editor.pointer;
+        if (action == MouseAction::Move)
+        {
+            if (editor.firstMove)
+            {
+                if (debugEditor) hs_log_file("[AEII HUD input] %s Bewegung (%d,%d) -> (%d,%d)\n",
+                    source, x, y, editor.pointer.x, editor.pointer.y);
+                editor.firstMove = false;
+            }
+            const auto hover = ConsoleOpen() ? std::string{} : Hit(editor.pointer);
+            if (hover != editor.hover)
+            {
+                editor.hover = hover;
+                if (debugEditor) hs_log_file("[AEII HUD input] Hover %s\n", hover.c_str());
+            }
+            if (pointerCapture.dragging && pointerCapture.down)
+                Move(editor.dragStart, editor.pointer.x - editor.dragOrigin.x, editor.pointer.y - editor.dragOrigin.y);
+        }
+        else
+        {
+            if (debugEditor) hs_log_file("[AEII HUD input] %s %s (%d,%d) -> (%d,%d)\n",
+                source, action == MouseAction::Press ? "MouseDown" : "MouseUp", x, y, editor.pointer.x, editor.pointer.y);
+            if (action == MouseAction::Press)
+            {
+                EndDrag();
+                pointerCapture.Press();
+                if (!ConsoleOpen() || closeButton.Contains(editor.pointer.x, editor.pointer.y))
+                    Click(editor.pointer, app.shift_held);
+            }
+            else
+            {
+                if (pointerCapture.dragging)
+                    Move(editor.dragStart, editor.pointer.x - editor.dragOrigin.x, editor.pointer.y - editor.dragOrigin.y);
+                EndDrag();
+                pointerCapture.Release();
+            }
+        }
+        return true;
+    }
+
+    void TypeCharacter(int ch)
+    {
+        if (ConsoleOpen()) editor.gui->inputBox.TextInput(ch);
+    }
+
+    void ConsoleTextEvent(CEvent::TextEvent event)
+    {
+        if (!ConsoleOpen()) return;
+        editor.gui->inputBox.TextEvent(event);
+        if (event == CEvent::TEXT_CONFIRM || event == CEvent::TEXT_CANCEL)
+        {
+            Debug("Konsole geschlossen");
+            if (AEIIHud::Editing()) editor.console = false;
+        }
+    }
+
+    bool RouteKey(CApp &app, SDLKey key, bool pressed, bool repeat, const char *source)
+    {
+        const bool active = AEIIHud::Editing();
+        if (key == SDLK_ESCAPE && escapeHeld)
+        {
+            if (!pressed) escapeHeld = false;
+            return true;
+        }
+        // The emergency route does not need editor widgets, a render frame or
+        // an allocation in the captured-key set.
+        if (active && pressed && key == SDLK_ESCAPE && app.lCtrl)
+        {
+            escapeHeld = true;
+            Stop("Strg+Esc", false);
+            return true;
+        }
+        if (!active && !capturedKeys.count(key)) return false;
+        if (!active && pressed && repeat) return true;
+        if (!active && pressed)
+        {
+            capturedKeys.erase(key);
+            return false;
+        }
+        repeat = repeat || (pressed && capturedKeys.count(key));
+        if (pressed) capturedKeys.insert(key);
+        else capturedKeys.erase(key);
+
+        if (key == SDLK_LSHIFT || key == SDLK_RSHIFT)
+            app.shift_held = pressed || capturedKeys.count(SDLK_LSHIFT) || capturedKeys.count(SDLK_RSHIFT);
+        if (key == SDLK_LCTRL || key == SDLK_RCTRL)
+            app.lCtrl = pressed || capturedKeys.count(SDLK_LCTRL) || capturedKeys.count(SDLK_RCTRL);
+
+        if (!active || !pressed) return true;
+        if (debugEditor && !repeat) hs_log_file("[AEII HUD input] %s Taste %d, Strg %d, Shift %d\n",
+            source, static_cast<int>(key), int(app.lCtrl), int(app.shift_held));
+
+        if (ConsoleOpen())
+        {
+            if (!repeat && (key == SDLK_ESCAPE || key == Settings::GetHotkey("console")))
+                ConsoleTextEvent(CEvent::TEXT_CANCEL);
+            else if (!repeat && (key == SDLK_RETURN || key == SDLK_KP_ENTER))
+                ConsoleTextEvent(CEvent::TEXT_CONFIRM);
+            else if (key == SDLK_UP)
+            {
+                auto text = CommandConsole::GetInstance()->textInput;
+                if (text)
+                {
+                    text->SetText(editor.gui->inputBox.inputText);
+                    text->pos = text->text.size();
+                }
+            }
+            return true;
+        }
+        HandleKey(key, app.shift_held, app.lCtrl, repeat);
+        return true;
+    }
+
+    template<class Payload> Payload InputPayload(const InputEvent &event)
+    {
+        Payload result{};
+        static_assert(sizeof(Payload) <= sizeof(event.event), "FTL input payload exceeds its storage");
+        std::memcpy(&result, &event.event, sizeof(result));
+        return result;
+    }
 }
 
-HOOK_METHOD_PRIORITY(CApp, OnKeyDown, 99999, (SDLKey key) -> void)
+bool AEIIHud::RouteEditorEvent(CApp &app, const InputEvent &event, const char *source)
 {
-    if (!AEIIHud::Editing()) return super(key);
-    if (key == SDLK_LSHIFT || key == SDLK_RSHIFT) shift_held = true;
-    if (key == SDLK_LCTRL || key == SDLK_RCTRL) lCtrl = true;
-    HandleKey(key, shift_held, lCtrl);
+    if (Editing() && app.gui != editor.gui) Stop("Flugansicht gewechselt", false);
+    if (event.type == INPUT_EVENT_KEYBOARD)
+    {
+        const auto data = InputPayload<KeyboardInputEvent>(event);
+        const bool down = event.detail == INPUT_KEYBOARD_KEY_DOWN || event.detail == INPUT_KEYBOARD_SYSTEM_KEY_DOWN;
+        return RouteKey(app, static_cast<SDLKey>(data.key), down, data.is_repeat != 0, source);
+    }
+    if (!Editing())
+    {
+        if (event.type == INPUT_EVENT_TEXT && escapeHeld && event.detail == INPUT_TEXT_CANCELLED) return true;
+        if (event.type == INPUT_EVENT_MOUSE && event.detail == INPUT_MOUSE_LMB_DOWN) pointerCapture.Release();
+        if (event.type == INPUT_EVENT_MOUSE && event.detail == INPUT_MOUSE_LMB_UP) return pointerCapture.Release();
+        return false;
+    }
+
+    if (event.type == INPUT_EVENT_MOUSE)
+    {
+        const auto data = InputPayload<MouseInputEvent>(event);
+        if (std::isfinite(data.x) && std::isfinite(data.y) && std::abs(data.x) < 100000.f && std::abs(data.y) < 100000.f)
+        {
+            const int x = static_cast<int>(data.x), y = static_cast<int>(data.y);
+            switch (event.detail)
+            {
+            case INPUT_MOUSE_MOVE: RoutePointer(app, MouseAction::Move, x, y, source); break;
+            case INPUT_MOUSE_LMB_DOWN: RoutePointer(app, MouseAction::Press, x, y, source); break;
+            case INPUT_MOUSE_LMB_UP: RoutePointer(app, MouseAction::Release, x, y, source); break;
+            case INPUT_MOUSE_SCROLL_V: if (!ConsoleOpen() && data.scroll != 0.f) Scroll(data.scroll); break;
+            default: break;
+            }
+        }
+        else if (event.detail == INPUT_MOUSE_LMB_UP)
+        {
+            EndDrag();
+            pointerCapture.Release();
+        }
+        return true;
+    }
+
+    if (event.type == INPUT_EVENT_TEXT)
+    {
+        switch (event.detail)
+        {
+        case INPUT_TEXT_INPUT: TypeCharacter(InputPayload<TextInputEvent>(event).ch); break;
+        case INPUT_TEXT_DONE:
+            if (ConsoleOpen()) ConsoleTextEvent(CEvent::TEXT_CONFIRM);
+            else if (editor.field != Field::None) AcceptField();
+            break;
+        case INPUT_TEXT_CANCELLED:
+            if (ConsoleOpen()) ConsoleTextEvent(CEvent::TEXT_CANCEL);
+            else editor.field = Field::None;
+            break;
+        case INPUT_TEXT_CLEAR: ConsoleTextEvent(CEvent::TEXT_CLEAR); break;
+        case INPUT_TEXT_BACKSPACE: ConsoleTextEvent(CEvent::TEXT_BACKSPACE); break;
+        case INPUT_TEXT_DELETE: ConsoleTextEvent(CEvent::TEXT_DELETE); break;
+        case INPUT_TEXT_CURSOR_LEFT: ConsoleTextEvent(CEvent::TEXT_LEFT); break;
+        case INPUT_TEXT_CURSOR_RIGHT: ConsoleTextEvent(CEvent::TEXT_RIGHT); break;
+        case INPUT_TEXT_CURSOR_HOME: ConsoleTextEvent(CEvent::TEXT_HOME); break;
+        case INPUT_TEXT_CURSOR_END: ConsoleTextEvent(CEvent::TEXT_END); break;
+        default: break;
+        }
+        return true;
+    }
+
+    return event.type == INPUT_EVENT_TOUCH || event.type == INPUT_EVENT_JOYSTICK;
 }
 
-HOOK_METHOD_PRIORITY(CApp, OnKeyUp, 99999, (SDLKey key) -> void)
+// Linux x86 exposes CEvent::OnEvent only. Its existing hook uses the same router.
+#if !defined(__linux__) || defined(__amd64__)
+HOOK_METHOD_PRIORITY(CApp, OnEvent, -100000, (const InputEvent *event) -> void)
 {
-    if (!AEIIHud::Editing()) return super(key);
-    if (key == SDLK_LSHIFT || key == SDLK_RSHIFT) shift_held = false;
-    if (key == SDLK_LCTRL || key == SDLK_RCTRL) lCtrl = false;
+    if (event && AEIIHud::RouteEditorEvent(*this, *event, "CApp::OnEvent")) return;
+    super(event);
 }
+#endif
 
-HOOK_METHOD_PRIORITY(CApp, OnTextInput, 99999, (int ch) -> void)
+// Direct virtual calls may bypass the raw event route. The routes consume their
+// event before calling super, so an input is never processed by both.
+HOOK_METHOD_PRIORITY(CApp, OnKeyDown, -100000, (SDLKey key) -> void)
 {
-    if (!AEIIHud::Editing()) return super(ch);
-    if (editor.field == Field::None || editor.input.size() >= 53) return;
-    const bool number = ch == '-' || (ch >= '0' && ch <= '9');
-    const bool name = ch == ' ' || ch == '_' || ch == '.'
-        || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
-    if (number || (editor.field == Field::Filename && name)) editor.input.push_back(static_cast<char>(ch));
+    if (!RouteKey(*this, key, true, false, "CApp::OnKeyDown")) super(key);
 }
 
-HOOK_METHOD_PRIORITY(CApp, OnTextEvent, 99999, (CEvent::TextEvent event) -> void)
+HOOK_METHOD_PRIORITY(CApp, OnKeyUp, -100000, (SDLKey key) -> void)
 {
-    if (!AEIIHud::Editing()) super(event);
+    if (!RouteKey(*this, key, false, false, "CApp::OnKeyUp")) super(key);
 }
 
-HOOK_METHOD_PRIORITY(CApp, OnMouseMove, 99999, (int x, int y, int dx, int dy, bool left, bool right, bool middle) -> void)
+HOOK_METHOD_PRIORITY(CommandGui, KeyDown, -100000, (SDLKey key, bool shift) -> void)
 {
-    if (!AEIIHud::Editing()) return super(x, y, dx, dy, left, right, middle);
-    editor.pointer = TranslateMouse(x, y);
-    G_->GetMouseControl()->position = editor.pointer;
-    if (editor.dragging && left)
-        Move(editor.dragStart, editor.pointer.x - editor.dragOrigin.x, editor.pointer.y - editor.dragOrigin.y);
-    else EndDrag();
+    auto app = G_->GetCApp();
+    if (AEIIHud::Editing() && app && app->gui == this)
+    {
+        app->shift_held = shift;
+        RouteKey(*app, key, true, false, "CommandGui::KeyDown");
+        return;
+    }
+    super(key, shift);
 }
 
-HOOK_METHOD_PRIORITY(CApp, OnLButtonDown, 99999, (int x, int y) -> void)
+HOOK_METHOD_PRIORITY(CApp, OnTextInput, -100000, (int ch) -> void)
 {
-    if (!AEIIHud::Editing()) return super(x, y);
-    editor.pointer = TranslateMouse(x, y);
-    Click(editor.pointer, shift_held);
+    if (AEIIHud::Editing()) TypeCharacter(ch);
+    else super(ch);
 }
 
-HOOK_METHOD_PRIORITY(CApp, OnLButtonUp, 99999, (int x, int y) -> void)
+HOOK_METHOD_PRIORITY(CApp, OnTextEvent, -100000, (CEvent::TextEvent event) -> void)
 {
-    if (!AEIIHud::Editing() && !editor.swallowRelease) return super(x, y);
-    editor.swallowRelease = false;
-    EndDrag();
+    if (AEIIHud::Editing()) ConsoleTextEvent(event);
+    else super(event);
 }
 
-HOOK_METHOD_PRIORITY(CApp, OnRButtonDown, 99999, (int x, int y) -> void)
+HOOK_METHOD_PRIORITY(CApp, OnMouseMove, -100000, (int x, int y, int dx, int dy, bool left, bool right, bool middle) -> void)
+{
+    if (!RoutePointer(*this, MouseAction::Move, x, y, "CApp::OnMouseMove"))
+        super(x, y, dx, dy, left, right, middle);
+}
+
+HOOK_METHOD_PRIORITY(CApp, OnLButtonDown, -100000, (int x, int y) -> void)
+{
+    if (!RoutePointer(*this, MouseAction::Press, x, y, "CApp::OnLButtonDown")) super(x, y);
+}
+
+HOOK_METHOD_PRIORITY(CApp, OnLButtonUp, -100000, (int x, int y) -> void)
+{
+    if (!RoutePointer(*this, MouseAction::Release, x, y, "CApp::OnLButtonUp")) super(x, y);
+}
+
+HOOK_METHOD_PRIORITY(CApp, OnRButtonDown, -100000, (int x, int y) -> void)
 {
     if (!AEIIHud::Editing()) super(x, y);
 }
 
-HOOK_METHOD_PRIORITY(CApp, OnRButtonUp, 99999, (int x, int y) -> void)
+HOOK_METHOD_PRIORITY(CApp, OnRButtonUp, -100000, (int x, int y) -> void)
 {
     if (!AEIIHud::Editing()) super(x, y);
 }
 
-HOOK_METHOD_PRIORITY(CApp, OnMButtonDown, 99999, (int x, int y) -> void)
+HOOK_METHOD_PRIORITY(CApp, OnMButtonDown, -100000, (int x, int y) -> void)
 {
     if (!AEIIHud::Editing()) super(x, y);
 }
 
-HOOK_METHOD_PRIORITY(CApp, OnLoop, 99999, () -> void)
+HOOK_METHOD_PRIORITY(CApp, OnLoop, -100000, () -> void)
 {
     if (AEIIHud::Editing())
     {
-        if (gui != editor.gui || menu.bOpen || !world || !world->bStartedGame || gui->gameOverScreen.bOpen) Stop();
-        else gui->bPaused = true;
+        if (!IsFlight(*this) || minimized) Stop("Flugansicht verlassen", false);
+        else if (std::chrono::steady_clock::now() - editor.lastDraw > std::chrono::seconds(2))
+        {
+            Stop("kein Editor-Frame", false);
+            AEIIHud::Message("HUD editor closed automatically because its overlay did not render.");
+        }
+        else if (!gui->bPaused)
+        {
+            gui->bPaused = true;
+            Debug("Editorpause wieder gesetzt");
+        }
     }
     super();
 }
 
-HOOK_METHOD_PRIORITY(WorldManager, LoadGame, 99999, (const std::string &file) -> void)
+HOOK_METHOD_PRIORITY(WorldManager, LoadGame, -100000, (const std::string &file) -> void)
 {
     if (AEIIHud::Editing())
     {
         editor.history.Discard(Current());
-        Stop();
+        Stop("Spielstand wird geladen", false);
     }
     super(file);
 }
 
-HOOK_METHOD_PRIORITY(MouseControl, OnRender, 99999, () -> void)
+HOOK_METHOD_PRIORITY(CApp, OnRender, -100000, () -> void)
 {
-    AEIIHud::DrawEditor();
+    if (!AEIIHud::Editing() || frameOpen) return super();
+    frameOpen = true;
+    frames.Begin();
+    if (auto mouse = G_->GetMouseControl())
+    {
+        mouse->tooltip.clear();
+        mouse->tooltipTitle.clear();
+        mouse->bForceTooltip = false;
+    }
+    editor.incoming.clear();
+    editor.currentSubsystems.clear();
     super();
+    frameOpen = false;
+    if (!AEIIHud::Editing()) return;
+
+    // Publish a complete frame even if the cursor is drawn midway through it.
+    editor.visible.swap(editor.incoming);
+    editor.displayedPositions = Current().positions;
+    editor.subsystems.swap(editor.currentSubsystems);
+    if (!frames.Healthy())
+    {
+        Stop("Renderpfad nicht erreicht", false);
+        AEIIHud::Message("HUD editor overlay unavailable. Gameplay input restored.");
+    }
+}
+
+HOOK_METHOD_PRIORITY(CommandGui, RenderStatic, -100000, () -> void)
+{
+    super();
+    if (editor.gui == this) DrawEditorLayer(false);
+}
+
+HOOK_METHOD_PRIORITY(MouseControl, OnRender, -100000, () -> void)
+{
+    if (AEIIHud::Editing())
+    {
+        tooltip.clear();
+        tooltipTitle.clear();
+        bForceTooltip = false;
+    }
+    super();
+    DrawEditorLayer(true);
+}
+
+HOOK_METHOD_PRIORITY(MouseControl, RenderTooltip, -100000, (Point tooltipPoint, bool staticPos) -> void)
+{
+    if (!AEIIHud::Editing()) super(tooltipPoint, staticPos);
 }

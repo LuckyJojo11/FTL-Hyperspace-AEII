@@ -7,6 +7,9 @@ Der Editor verschiebt Gruppen des laufenden HUDs in logischen FTL-Pixeln auf der
 | Befehl | Wirkung |
 | --- | --- |
 | `HUDEDITOR` | Öffnet den Editor aus der Flugansicht eines laufenden Durchlaufs und pausiert das Spiel. |
+| `HUDEDITOR CLOSE` | Schließt den Editor auch aus der Konsole im Editor heraus. |
+| `HUDEDITOR STATUS` | Zeigt Layout, Ansicht, Eingabesperre, Konsole, Auswahl und Drag-Zustand an. |
+| `HUDEDITOR DEBUG ON` / `HUDEDITOR DEBUG OFF` | Schaltet das Diagnoseprotokoll für die laufende FTL-Sitzung ein oder aus. |
 | `HUDLAYOUT LIST` | Listet Layouts auf und markiert das aktive. Die vollständige Liste steht im Log. |
 | `HUDLAYOUT AEII` | Aktiviert das Layout mit dem angegebenen Namen. Der Name darf Leerzeichen enthalten. |
 | `HUDLAYOUT VANILLA` | Entfernt die Positionsüberschreibungen und verwendet die aktuellen Standardpositionen. |
@@ -27,9 +30,14 @@ Der Namensvergleich ignoriert Groß- und Kleinschreibung. Eine fehlende oder bes
 | Strg + Z / Strg + Y | Macht die letzte Änderung rückgängig oder wiederholt sie. Ein Ziehvorgang belegt einen Schritt. |
 | Tab | Blendet Liste und Eigenschaften aus oder wieder ein. |
 | Escape | Bricht eine Eingabe ab, schließt das Menü oder hebt die Auswahl auf. |
+| Strg + Escape | Beendet den Editor sofort, auch bei geöffnetem Editor-Menü oder geöffneter Konsole. |
 | Konfigurierte Konsolentaste | Öffnet oder schließt das Editor-Menü. |
 
-Über **Zurück an Originalposition** wird der Versatz der Auswahl entfernt. Das Editor-Menü enthält **Bearbeitung fortsetzen**, **Layout speichern**, **Layout speichern unter …**, **Layout wechseln**, **Rückgängig**, **Wiederholen**, **Originallayout wiederherstellen**, **Änderungen verwerfen** und **Editor verlassen**. Die Gesamtrücksetzung verlangt eine Bestätigung und lässt sich rückgängig machen. Beim Verwerfen wird der Zustand beim Öffnen wiederhergestellt. Bereits exportierte Dateien bleiben bestehen. Beim Verlassen stellt der Editor die vorherige manuelle und automatische Pause wieder her.
+Über **Zurück an Originalposition** wird der Versatz der Auswahl entfernt. Das Editor-Menü enthält **Bearbeitung fortsetzen**, **Layout speichern**, **Layout speichern unter …**, **Layout wechseln**, **Rückgängig**, **Wiederholen**, **Originallayout wiederherstellen**, **Änderungen verwerfen**, **Konsole öffnen** und **Editor verlassen**. Der sichtbare Button **Schließen** befindet sich oben rechts. Die Gesamtrücksetzung verlangt eine Bestätigung und lässt sich rückgängig machen. Beim Verwerfen wird der Zustand beim Öffnen wiederhergestellt. Bereits exportierte Dateien bleiben bestehen.
+
+**Konsole öffnen** verwendet die reguläre Hyperspace-Eingabebox. Während sie geöffnet ist, erhält sie Texteingaben. Escape oder die konfigurierte Konsolentaste schließen die Eingabebox und kehren zum Editor-Menü zurück. Beim Verlassen des Editors wird die vorherige manuelle und automatische Pause wiederhergestellt. Falls kein Editor-Overlay gezeichnet werden kann, gibt der Editor die Eingabe automatisch frei. Der Notausgang **Strg + Escape** greift bereits bei der Ereignisweiterleitung.
+
+Für eine Fehlerdiagnose zuerst `HUDEDITOR DEBUG ON` ausführen. Im Hyperspace-Log zeigt das Präfix `[AEII HUD input]` den Ereignispfad, Tasten, transformierte Klickkoordinaten, Hover-Wechsel, Auswahl, Drag, Menü, Konsole und Pause. Bewegung wird beim ersten Ereignis und bei einem Wechsel des Elements protokolliert.
 
 ## XML für Hyperspace und Mods
 
@@ -107,6 +115,18 @@ Linux x86 lässt `ship.status`, `resources` und `systems` an ihren Standardposit
 5. Crewgröße und `crewPerPage` im Flug ändern. Die vier `crewPage`-Beispiele getrennt im Crew-Manifest prüfen, einschließlich Teilzeilen, zweiter Seite, Umbenennen, Entlassen, Tooltips und Sortieren.
 6. Reaktor mit weniger als zehn, genau zehn und mehr als zehn Balken prüfen. Batterie, Nebel, installierte Systeme und Sprünge testen. Neue Systeme, Waffen und Drohnen bei aktivem Layout hinzufügen. Die Werte für Crew, Hülle und Schilde über die bestehenden AEII-Befehle ändern.
 7. Mauspositionen im Fenster und im Vollbild vergleichen. Einen Spielstand laden, das Schiff wechseln und das Profil erneut starten.
+8. Den Editor im laufenden und im manuell pausierten Flug öffnen. Den sichtbaren Schließen-Button, **Editor verlassen**, **Strg + Escape** und `HUDEDITOR CLOSE` einzeln ausprobieren. Anschließend Crew auswählen, Pause umschalten und die normale Konsole öffnen.
+9. Bei geöffnetem Editor die konfigurierte Konsolentaste drücken, **Konsole öffnen** wählen und `HUDEDITOR STATUS` eingeben. Die Konsole mit Escape schließen, einen zweiten Drag durchführen und den Notausgang während eines Drags testen.
+
+## Reparatur der Eingabe und Darstellung
+
+Der erste Editor verteilte die Eingabesperre auf einzelne `CApp`-Callbacks. Diese können durch Plattformpfade und andere Hooks umgangen werden. Der installierte Vorrang der Hooks ist bei ZHL anhand der Detour-Reihenfolge zu beurteilen. Außerdem konnte das Loslassen-Flag einer Mausbewegung einen Drag direkt abbrechen. Die Anzeige sammelte und verbrauchte ihre Geometrie im Cursor-Hook. Ein ausbleibender oder mehrfacher Aufruf konnte daher den Editor ohne brauchbare Auswahldaten zurücklassen. Die normale Tooltip-Ausgabe hatte keine ausdrückliche Editorsperre.
+
+Die Reparatur behandelt FTL-Ereignisse über `CApp::OnEvent` und den bestehenden `CEvent::OnEvent`-Pfad. Der Editor übernimmt seine Eingaben vor der Weitergabe an das Spiel. Direkte native Callbacks haben einen separaten Einstieg. Die Mauskoordinaten verwenden dieselbe Letterbox- und Skalierungsrechnung wie die bestehenden Crew- und System-Hooks. MouseDown und MouseUp besitzen den Drag. Ein vollständiger Render-Frame veröffentlicht die HUD-Geometrie. Der Cursor- und der HUD-Renderpfad teilen sich eine Sperre gegen doppelte Ausgabe. Die Editoranzeige verwendet eigene Hover-Hinweise.
+
+Geändert wurden `AEIIHudEditor.cpp`, `AEIIHudLayout.cpp` und `.h`, `src/game/Utilities/Input.cpp` sowie der Standalone-Test `tests/standalone/AEIIHudLayout.cc`. Neu sind `AEIIHudInputState.h` und die archivierten Eingabe- und Render-Hooks in `legacy/AEIIHudEditor-input.cpp.legacy`.
+
+Die Standalone-Regressionen für Koordinatenskalierung, Drag-Freigabe, doppelte Renderaufrufe und den Render-Watchdog wurden zusammen mit den Crew-, Reaktor-, Undo/Redo- und JSON-Regeln für Windows x86 und Linux x86-64 kompiliert. Der Lauf unter WebAssembly endete mit Exitcode 0. Der separate Schiffslimit-Test endete ebenfalls mit Exitcode 0. Die lokale vollständige CMake-Konfiguration stoppt bei der Hook-Generierung am fehlenden Lua-Interpreter. Die Ausführung mit der nativen FTL-DLL auf den betroffenen Auflösungen und Plattformen bleibt zu prüfen. Insbesondere steht die Bestätigung aus, welcher native Pfad beim gemeldeten Softlock zuerst ausgefallen ist.
 
 ## Geänderte und neue Dateien
 

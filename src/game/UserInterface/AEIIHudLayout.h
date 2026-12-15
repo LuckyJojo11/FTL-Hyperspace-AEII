@@ -21,6 +21,10 @@ namespace AEIIHud
     void Remember();
     std::vector<std::string> Names();
     void StartEditor(CommandGui *gui);
+    void CloseEditor();
+    void EditorStatus();
+    void SetEditorDebug(bool enabled);
+    bool RouteEditorEvent(CApp &app, const InputEvent &event, const char *source);
     void Message(const std::string &message);
     bool Command(CommandGui *gui, const std::string &command);
     bool Editing();
@@ -29,7 +33,6 @@ namespace AEIIHud
     Bounds ResourceBounds(const ShipStatus &status);
     void Record(const char *id, Bounds bounds);
     void RecordSubsystem(Bounds bounds);
-    void DrawEditor();
     void Scroll(float amount);
 
     // All geometry recorded inside a scope includes its parent's translation.

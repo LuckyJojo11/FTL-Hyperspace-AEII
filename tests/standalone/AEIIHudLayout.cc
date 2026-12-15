@@ -1,5 +1,6 @@
 #include "AEIICrewPage.h"
 #include "AEIIHudLayoutData.h"
+#include "AEIIHudInputState.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -8,6 +9,31 @@
 int main()
 {
     using namespace AEIIHud;
+    assert(HudCoordinate(660, 20, 0.5f, 0) == 320);
+    assert(HudCoordinate(25, 30, 2.f, -4) == -6);
+
+    PointerCapture pointer;
+    pointer.BeginDrag();
+    assert(!pointer.dragging && !pointer.Release());
+    pointer.Press();
+    pointer.BeginDrag();
+    assert(pointer.down && pointer.dragging);
+    pointer.EndDrag(); // Ctrl+Escape or the close button while LMB is down.
+    assert(pointer.down && !pointer.dragging);
+    assert(pointer.Release() && !pointer.Release());
+
+    EditorFrames render;
+    render.Begin();
+    assert(render.Claim(false) && !render.Claim(true) && render.Healthy());
+    render.Begin();
+    assert(!render.Claim(false) && render.Claim(true) && !render.Claim(true) && render.Healthy());
+    for (int i = 0; i < 3; ++i)
+    {
+        render.Begin();
+        assert(render.Healthy() == (i < 2));
+    }
+    render.Begin();
+    assert(render.Claim(false) && render.Healthy());
     constexpr int width = 510;
     constexpr int height = 399;
     constexpr int cardWidth = 160;
