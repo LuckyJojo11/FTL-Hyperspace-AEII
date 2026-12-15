@@ -69,7 +69,16 @@ HOOK_METHOD(CEvent, OnEvent, (const InputEvent* inputEvent) -> void)
     LOG_HOOK("HOOK_METHOD -> CEvent::OnEvent -> Begin (Input.cpp)\n")
     if (!inputEvent) return super(inputEvent);
     auto app = G_->GetCApp();
-    if (app && static_cast<CEvent*>(app) == this && AEIIHud::RouteEditorEvent(*app, *inputEvent, "CEvent::OnEvent")) return;
+    if (app && static_cast<CEvent*>(app) == this)
+    {
+        if (AEIIHud::RouteEditorEvent(*app, *inputEvent, "CEvent::OnEvent")) return;
+        if (AEIIHud::BeginEditorMouseMove(*inputEvent, "CEvent::OnEvent"))
+        {
+            super(inputEvent);
+            AEIIHud::FinishEditorMouseMove();
+            return;
+        }
+    }
     if (inputEvent->type == InputEventType::INPUT_EVENT_MOUSE)
     {
         MouseInputEvent *mEvent = (MouseInputEvent*)(&inputEvent->event);

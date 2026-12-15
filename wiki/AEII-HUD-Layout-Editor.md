@@ -37,7 +37,7 @@ Der Namensvergleich ignoriert Groß- und Kleinschreibung. Eine fehlende oder bes
 
 **Konsole öffnen** verwendet die reguläre Hyperspace-Eingabebox. Während sie geöffnet ist, erhält sie Texteingaben. Escape oder die konfigurierte Konsolentaste schließen die Eingabebox und kehren zum Editor-Menü zurück. Beim Verlassen des Editors wird die vorherige manuelle und automatische Pause wiederhergestellt. Falls kein Editor-Overlay gezeichnet werden kann, gibt der Editor die Eingabe automatisch frei. Der Notausgang **Strg + Escape** greift bereits bei der Ereignisweiterleitung.
 
-Für eine Fehlerdiagnose zuerst `HUDEDITOR DEBUG ON` ausführen. Im Hyperspace-Log zeigt das Präfix `[AEII HUD input]` den Ereignispfad, Tasten, transformierte Klickkoordinaten, Hover-Wechsel, Auswahl, Drag, Menü, Konsole und Pause. Bewegung wird beim ersten Ereignis und bei einem Wechsel des Elements protokolliert.
+Für eine Fehlerdiagnose zuerst `HUDEDITOR DEBUG ON` ausführen. Im Hyperspace-Log zeigt das Präfix `[AEII HUD input]` Ereignispfad, Tasten, Auswahl, Drag, Menü, Konsole und Pause. Die ersten zehn Mausbewegungen einer Sitzung werden bei aktivierter Diagnose einzeln protokolliert. Danach folgt bei fortlaufender Bewegung höchstens alle 750 ms eine Stichprobe. Die Ausgabe enthält Fenster- oder bereits logische Koordinaten, die HUD-Koordinaten, `MouseControl` vor und nach der Verarbeitung, das betroffene HUD-Element und den Dispatch-Pfad. Klicks werden einzeln protokolliert. Bei Bewegungen aus dem Roh-Dispatch enthält die Ausgabe auch die als Float gelesenen Payload-Werte zur Diagnose.
 
 ## XML für Hyperspace und Mods
 
@@ -122,13 +122,29 @@ Linux x86 lässt `ship.status`, `resources` und `systems` an ihren Standardposit
 
 Der erste Editor verteilte die Eingabesperre auf einzelne `CApp`-Callbacks. Diese können durch Plattformpfade und andere Hooks umgangen werden. Der installierte Vorrang der Hooks ist bei ZHL anhand der Detour-Reihenfolge zu beurteilen. Außerdem konnte das Loslassen-Flag einer Mausbewegung einen Drag direkt abbrechen. Die Anzeige sammelte und verbrauchte ihre Geometrie im Cursor-Hook. Ein ausbleibender oder mehrfacher Aufruf konnte daher den Editor ohne brauchbare Auswahldaten zurücklassen. Die normale Tooltip-Ausgabe hatte keine ausdrückliche Editorsperre.
 
-Die Reparatur behandelt FTL-Ereignisse über `CApp::OnEvent` und den bestehenden `CEvent::OnEvent`-Pfad. Der Editor übernimmt seine Eingaben vor der Weitergabe an das Spiel. Direkte native Callbacks haben einen separaten Einstieg. Die Mauskoordinaten verwenden dieselbe Letterbox- und Skalierungsrechnung wie die bestehenden Crew- und System-Hooks. MouseDown und MouseUp besitzen den Drag. Ein vollständiger Render-Frame veröffentlicht die HUD-Geometrie. Der Cursor- und der HUD-Renderpfad teilen sich eine Sperre gegen doppelte Ausgabe. Die Editoranzeige verwendet eigene Hover-Hinweise.
+Die Reparatur behandelt FTL-Ereignisse über `CApp::OnEvent` und den bestehenden `CEvent::OnEvent`-Pfad. Tastatur und Klicks werden vor der Spielsteuerung abgefangen. Der aktuelle Mausbewegungspfad ist im nächsten Abschnitt beschrieben. MouseDown und MouseUp besitzen den Drag. Ein vollständiger Render-Frame veröffentlicht die HUD-Geometrie. Der Cursor- und der HUD-Renderpfad teilen sich eine Sperre gegen doppelte Ausgabe. Die Editoranzeige verwendet eigene Hover-Hinweise.
 
 Geändert wurden `AEIIHudEditor.cpp`, `AEIIHudLayout.cpp` und `.h`, `src/game/Utilities/Input.cpp` sowie der Standalone-Test `tests/standalone/AEIIHudLayout.cc`. Neu sind `AEIIHudInputState.h` und die archivierten Eingabe- und Render-Hooks in `legacy/AEIIHudEditor-input.cpp.legacy`.
 
 Die Standalone-Regressionen für Koordinatenskalierung, Drag-Freigabe, doppelte Renderaufrufe und den Render-Watchdog wurden zusammen mit den Crew-, Reaktor-, Undo/Redo- und JSON-Regeln für Windows x86 und Linux x86-64 kompiliert. Der Lauf unter WebAssembly endete mit Exitcode 0. Der separate Schiffslimit-Test endete ebenfalls mit Exitcode 0. Die lokale vollständige CMake-Konfiguration stoppt bei der Hook-Generierung am fehlenden Lua-Interpreter. Die Ausführung mit der nativen FTL-DLL auf den betroffenen Auflösungen und Plattformen bleibt zu prüfen. Insbesondere steht die Bestätigung aus, welcher native Pfad beim gemeldeten Softlock zuerst ausgefallen ist.
 
 ## Geänderte und neue Dateien
+
+### Mausverarbeitung nach dem Softlock-Fix
+
+Im gemeldeten Ingame-Test erschien das Overlay nach `RenderStatic`, der Notausgang funktionierte und der Mauszeiger blieb oben links. Der bisherige Pfad kopierte `MouseInputEvent.x` und `.y`, wandelte sie in Ganzzahlen um und schrieb die resultierende Position in `MouseControl`. Danach kehrte er zurück, bevor FTL das Ereignis normal verarbeiten konnte. Damit konnte ein Rohereignis mit ganzzahligem Ergebnis `(0,0)` die vorher im Editor gespeicherte Cursorposition überschreiben. Das alte Log zeigte erst die Ganzzahlen. Daraus geht weder hervor, welche Float-Werte das Ereignis enthielt, noch ob ein ABI-Unterschied beteiligt war.
+
+Bewegungen passieren jetzt den regulären FTL-Dispatch über `CEvent::OnEvent` beziehungsweise `CApp::OnEvent`. Der Editor übernimmt Fensterkoordinaten aus `CApp::OnMouseMove` und rechnet sie einmal um. `CommandGui::MouseMove` liefert bereits logische Koordinaten. Falls der Dispatch keinen dieser Hooks erreicht, übernimmt der Editor anschließend die von FTL gesetzte `MouseControl`-Position. Verschachtelte Dispatch-Hooks liefern dieselbe Bewegung höchstens einmal. Rohe Klickereignisse werden anhand ihres Typs abgefangen und verwenden die aktuelle logische Editorposition. Direkte native Klick-Callbacks können die Position mitliefern. Liegen weder native Callback-Koordinaten noch eine bewegte `MouseControl`-Position vor, macht das Diagnoseprotokoll den tatsächlich erreichten Pfad sichtbar.
+
+Die Buchstabentasten für Bearbeitung und Editor-Menü werden unabhängig von Groß- und Kleinschreibung erkannt. Das automatische Schließen bei ausbleibendem Editor-Rendering bleibt auch beim Raustabben wirksam.
+
+Für den nächsten Spieltest mit `HUDEDITOR DEBUG ON` den Zeiger über mehrere HUD-Elemente bis in alle Fensterbereiche bewegen. Die protokollierten HUD-Koordinaten müssen dem sichtbaren Zeiger folgen. Danach in Fenster und Vollbild jeweils Hover, Auswahl, Ziehen, Loslassen, Strg+Z und Strg+Y prüfen. Zum Schluss das Editor-Menü mit der konfigurierten Konsolentaste öffnen, die Konsole öffnen und schließen und sowohl Strg+Escape als auch das Raustabben prüfen. Editor-Klicks dürfen dabei keine Spielaktionen auslösen.
+
+Geändert wurden im UI-Verzeichnis `AEIIHudEditor.cpp`, `AEIIHudInputState.h` und `AEIIHudLayout.h` sowie `src/game/Utilities/Input.cpp`, `tests/standalone/AEIIHudLayout.cc` und diese Dokumentation. Der abgelöste Rohdatenpfad liegt in `src/game/UserInterface/legacy/AEIIHudEditor-raw-mouse.cpp.legacy`.
+
+Die Standalone-Tests für verschachtelten Dispatch, einfaches Übernehmen der Bewegung, Koordinatenumrechnung, Drag-Freigabe und Buchstabentasten wurden mit den bisherigen HUD- und JSON-Regeln für Windows x86 und Linux x86-64 kompiliert. Der WebAssembly-Lauf und der separate Schiffslimit-Test endeten mit Exitcode 0. Die ZHL-Deklarationen für Windows, Linux x86/x86-64 und macOS wurden abgeglichen. In allen vier geprüften Headern deklarieren sie Maus-X, Maus-Y und Scroll als `float` und 20 Bytes Speicher für das Ereignis-Payload. Die tatsächlichen Nutzdaten des Windows-Ereignisses lassen sich erst im Spiel bestätigen. CMake stoppt lokal weiterhin am fehlenden Lua-Interpreter. Ein Ingame-Test des Maus-Fixes steht aus.
+
+### Ursprünglicher Editor
 
 | Bereich | Geänderte Dateien |
 | --- | --- |

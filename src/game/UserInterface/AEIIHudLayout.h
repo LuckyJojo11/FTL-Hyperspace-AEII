@@ -25,6 +25,8 @@ namespace AEIIHud
     void EditorStatus();
     void SetEditorDebug(bool enabled);
     bool RouteEditorEvent(CApp &app, const InputEvent &event, const char *source);
+    bool BeginEditorMouseMove(const InputEvent &event, const char *source);
+    void FinishEditorMouseMove();
     void Message(const std::string &message);
     bool Command(CommandGui *gui, const std::string &command);
     bool Editing();

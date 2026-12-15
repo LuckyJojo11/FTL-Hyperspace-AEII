@@ -1,0 +1,77 @@
+// Previous raw mouse path. The current editor consumes coordinates at native callback boundaries.
+
+    enum class MouseAction { Move, Press, Release };
+    bool RoutePointer(CApp &app, MouseAction action, int x, int y, const char *source)
+    {
+        if (!AEIIHud::Editing())
+        {
+            if (action == MouseAction::Press) pointerCapture.Release();
+            return action == MouseAction::Release && pointerCapture.Release();
+        }
+
+        editor.pointer = ToHud(app, x, y);
+        if (auto mouse = G_->GetMouseControl()) mouse->position = editor.pointer;
+        if (action == MouseAction::Move)
+        {
+            if (editor.firstMove)
+            {
+                if (debugEditor) hs_log_file("[AEII HUD input] %s Bewegung (%d,%d) -> (%d,%d)\n",
+                    source, x, y, editor.pointer.x, editor.pointer.y);
+                editor.firstMove = false;
+            }
+            const auto hover = ConsoleOpen() ? std::string{} : Hit(editor.pointer);
+            if (hover != editor.hover)
+            {
+                editor.hover = hover;
+                if (debugEditor) hs_log_file("[AEII HUD input] Hover %s\n", hover.c_str());
+            }
+            if (pointerCapture.dragging && pointerCapture.down)
+                Move(editor.dragStart, editor.pointer.x - editor.dragOrigin.x, editor.pointer.y - editor.dragOrigin.y);
+        }
+        else
+        {
+            if (debugEditor) hs_log_file("[AEII HUD input] %s %s (%d,%d) -> (%d,%d)\n",
+                source, action == MouseAction::Press ? "MouseDown" : "MouseUp", x, y, editor.pointer.x, editor.pointer.y);
+            if (action == MouseAction::Press)
+            {
+                EndDrag();
+                pointerCapture.Press();
+                if (!ConsoleOpen() || closeButton.Contains(editor.pointer.x, editor.pointer.y))
+                    Click(editor.pointer, app.shift_held);
+            }
+            else
+            {
+                if (pointerCapture.dragging)
+                    Move(editor.dragStart, editor.pointer.x - editor.dragOrigin.x, editor.pointer.y - editor.dragOrigin.y);
+                EndDrag();
+                pointerCapture.Release();
+            }
+        }
+        return true;
+    }
+
+
+// Raw dispatch before this repair
+    if (event.type == INPUT_EVENT_MOUSE)
+    {
+        const auto data = InputPayload<MouseInputEvent>(event);
+        if (std::isfinite(data.x) && std::isfinite(data.y) && std::abs(data.x) < 100000.f && std::abs(data.y) < 100000.f)
+        {
+            const int x = static_cast<int>(data.x), y = static_cast<int>(data.y);
+            switch (event.detail)
+            {
+            case INPUT_MOUSE_MOVE: RoutePointer(app, MouseAction::Move, x, y, source); break;
+            case INPUT_MOUSE_LMB_DOWN: RoutePointer(app, MouseAction::Press, x, y, source); break;
+            case INPUT_MOUSE_LMB_UP: RoutePointer(app, MouseAction::Release, x, y, source); break;
+            case INPUT_MOUSE_SCROLL_V: if (!ConsoleOpen() && data.scroll != 0.f) Scroll(data.scroll); break;
+            default: break;
+            }
+        }
+        else if (event.detail == INPUT_MOUSE_LMB_UP)
+        {
+            EndDrag();
+            pointerCapture.Release();
+        }
+        return true;
+    }
+

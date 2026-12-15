@@ -11,6 +11,22 @@ int main()
     using namespace AEIIHud;
     assert(HudCoordinate(660, 20, 0.5f, 0) == 320);
     assert(HudCoordinate(25, 30, 2.f, -4) == -6);
+    assert(HudCoordinate(2560, 0, 0.5f, 0) == 1280);
+    assert(HudCoordinate(0, 0, 1.f, 0) == 0);
+    assert(LowerEditorLetter('Z') == 'z' && LowerEditorLetter('Y') == 'y');
+    assert(LowerEditorLetter('y') == 'y' && LowerEditorLetter('7') == '7');
+
+    MouseMoveDispatch movement;
+    movement.Begin(); // CApp forwards to CEvent, which forwards to CommandGui.
+    movement.Begin();
+    assert(movement.Claim() && !movement.Claim());
+    assert(!movement.End() && !movement.End());
+    movement.Begin(); // No callback was reached. Sample MouseControl once.
+    movement.Begin();
+    assert(!movement.End() && movement.End());
+    assert(movement.Claim()); // A direct CApp callback can also arrive alone.
+    movement.Begin(); // The next event has its own delivery slot.
+    assert(movement.Claim() && !movement.End());
 
     PointerCapture pointer;
     pointer.BeginDrag();
@@ -18,6 +34,9 @@ int main()
     pointer.Press();
     pointer.BeginDrag();
     assert(pointer.down && pointer.dragging);
+    movement.Begin();
+    assert(movement.Claim() && !movement.End());
+    assert(pointer.down && pointer.dragging); // Motion cannot release the button.
     pointer.EndDrag(); // Ctrl+Escape or the close button while LMB is down.
     assert(pointer.down && !pointer.dragging);
     assert(pointer.Release() && !pointer.Release());

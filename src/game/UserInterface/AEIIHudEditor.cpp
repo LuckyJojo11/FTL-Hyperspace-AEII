@@ -46,7 +46,8 @@ namespace
         bool paused = false;
         bool autoPaused = false;
         bool console = false;
-        bool firstMove = true;
+        unsigned mouseMoves = 0;
+        std::chrono::steady_clock::time_point lastMouseLog;
         bool firstDraw = true;
         std::chrono::steady_clock::time_point lastDraw;
         bool controls = true;
@@ -55,7 +56,7 @@ namespace
         State dragStart;
         EditHistory history;
         std::set<std::string> selected;
-        std::string primary, input, notice, hover;
+        std::string primary, input, notice;
         Point pointer{0, 0}, dragOrigin{0, 0};
         std::map<std::string, Bounds> incoming, visible;
         Positions displayedPositions;
@@ -63,6 +64,9 @@ namespace
         int layoutPage = 0;
     } editor;
     PointerCapture pointerCapture;
+    MouseMoveDispatch mouseMoveDispatch;
+    const char *forwardedMouseSource = nullptr;
+    float diagnosticMouseX = 0.f, diagnosticMouseY = 0.f;
     EditorFrames frames;
     bool frameOpen = false;
     bool debugEditor = false;
@@ -393,9 +397,14 @@ namespace
         }
     }
 
+    bool IsConsoleKey(SDLKey key)
+    {
+        return LowerEditorLetter(static_cast<int>(key)) == LowerEditorLetter(static_cast<int>(Settings::GetHotkey("console")));
+    }
+
     void HandleKey(SDLKey key, bool shift, bool ctrl, bool repeat)
     {
-        if (key == Settings::GetHotkey("console"))
+        if (IsConsoleKey(key))
         {
             if (repeat) return;
             EndDrag();
@@ -404,6 +413,7 @@ namespace
             Debug(editor.page == Page::Menu ? "Editormenü geöffnet" : "Editormenü geschlossen");
             return;
         }
+        const int letter = LowerEditorLetter(static_cast<int>(key));
         if (editor.field != Field::None)
         {
             if ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && !repeat) AcceptField();
@@ -418,7 +428,8 @@ namespace
                     ch = shift && editor.field == Field::Filename ? '_' : '-';
                 else if (editor.field == Field::Filename)
                 {
-                    if (key >= SDLK_a && key <= SDLK_z) ch = (shift ? 'A' : 'a') + (key - SDLK_a);
+                    if (letter >= SDLK_a && letter <= SDLK_z)
+                        ch = (shift || key != letter ? 'A' : 'a') + (letter - SDLK_a);
                     else if (key == SDLK_SPACE) ch = ' ';
                     else if (key == SDLK_PERIOD) ch = '.';
                 }
@@ -427,7 +438,7 @@ namespace
             return;
         }
 
-        if (ctrl && (key == SDLK_z || key == SDLK_y)) return History(key == SDLK_y);
+        if (ctrl && (letter == SDLK_z || letter == SDLK_y)) return History(letter == SDLK_y);
         if (key == SDLK_ESCAPE)
         {
             EndDrag();
@@ -717,53 +728,58 @@ namespace
     }
 
     enum class MouseAction { Move, Press, Release };
-    bool RoutePointer(CApp &app, MouseAction action, int x, int y, const char *source)
+    void RoutePointer(CApp &app, MouseAction action, Point hud, const char *source, const Point *screen = nullptr)
     {
-        if (!AEIIHud::Editing())
-        {
-            if (action == MouseAction::Press) pointerCapture.Release();
-            return action == MouseAction::Release && pointerCapture.Release();
-        }
+        if (action == MouseAction::Move && !mouseMoveDispatch.Claim()) return;
 
-        editor.pointer = ToHud(app, x, y);
-        if (auto mouse = G_->GetMouseControl()) mouse->position = editor.pointer;
+        editor.pointer = hud;
+        auto mouse = G_->GetMouseControl();
+        const Point previous = mouse ? mouse->position : hud;
+        if (mouse) mouse->position = hud;
         if (action == MouseAction::Move)
         {
-            if (editor.firstMove)
+            ++editor.mouseMoves;
+            const auto now = std::chrono::steady_clock::now();
+            if (debugEditor && (editor.mouseMoves <= 10 || now - editor.lastMouseLog >= std::chrono::milliseconds(750)))
             {
-                if (debugEditor) hs_log_file("[AEII HUD input] %s Bewegung (%d,%d) -> (%d,%d)\n",
-                    source, x, y, editor.pointer.x, editor.pointer.y);
-                editor.firstMove = false;
-            }
-            const auto hover = ConsoleOpen() ? std::string{} : Hit(editor.pointer);
-            if (hover != editor.hover)
-            {
-                editor.hover = hover;
-                if (debugEditor) hs_log_file("[AEII HUD input] Hover %s\n", hover.c_str());
+                const Point original = screen ? *screen : hud;
+                const auto hit = ConsoleOpen() ? std::string{} : Hit(hud);
+                hs_log_file("[AEII HUD input] %s MOUSE_MOVE #%u verarbeitet, %s=(%d,%d), HUD=(%d,%d), MouseControl=(%d,%d)->(%d,%d), Hover=%s\n",
+                    source, editor.mouseMoves, screen ? "Fenster" : "bereits logisch", original.x, original.y,
+                    hud.x, hud.y, previous.x, previous.y, hud.x, hud.y, hit.empty() ? "-" : hit.c_str());
+                if (forwardedMouseSource)
+                    hs_log_file("[AEII HUD input] %s MOUSE_MOVE an FTL weitergeleitet, unbenutztes Payload als float=(%.9g,%.9g)\n",
+                        forwardedMouseSource, diagnosticMouseX, diagnosticMouseY);
+                editor.lastMouseLog = now;
             }
             if (pointerCapture.dragging && pointerCapture.down)
-                Move(editor.dragStart, editor.pointer.x - editor.dragOrigin.x, editor.pointer.y - editor.dragOrigin.y);
+                Move(editor.dragStart, hud.x - editor.dragOrigin.x, hud.y - editor.dragOrigin.y);
+            return;
+        }
+
+        if (debugEditor)
+        {
+            const Point original = screen ? *screen : hud;
+            const auto hit = Hit(hud);
+            hs_log_file("[AEII HUD input] %s %s abgefangen, %s=(%d,%d), HUD=(%d,%d), MouseControl=(%d,%d)->(%d,%d), Element=%s\n",
+                source, action == MouseAction::Press ? "MOUSE_LMB_DOWN" : "MOUSE_LMB_UP",
+                screen ? "Fenster" : "letzter logischer Cursor", original.x, original.y, hud.x, hud.y,
+                previous.x, previous.y, hud.x, hud.y, hit.empty() ? "-" : hit.c_str());
+        }
+        if (action == MouseAction::Press)
+        {
+            EndDrag();
+            pointerCapture.Press();
+            if (!ConsoleOpen() || closeButton.Contains(hud.x, hud.y))
+                Click(hud, app.shift_held);
         }
         else
         {
-            if (debugEditor) hs_log_file("[AEII HUD input] %s %s (%d,%d) -> (%d,%d)\n",
-                source, action == MouseAction::Press ? "MouseDown" : "MouseUp", x, y, editor.pointer.x, editor.pointer.y);
-            if (action == MouseAction::Press)
-            {
-                EndDrag();
-                pointerCapture.Press();
-                if (!ConsoleOpen() || closeButton.Contains(editor.pointer.x, editor.pointer.y))
-                    Click(editor.pointer, app.shift_held);
-            }
-            else
-            {
-                if (pointerCapture.dragging)
-                    Move(editor.dragStart, editor.pointer.x - editor.dragOrigin.x, editor.pointer.y - editor.dragOrigin.y);
-                EndDrag();
-                pointerCapture.Release();
-            }
+            if (pointerCapture.dragging)
+                Move(editor.dragStart, hud.x - editor.dragOrigin.x, hud.y - editor.dragOrigin.y);
+            EndDrag();
+            pointerCapture.Release();
         }
-        return true;
     }
 
     void TypeCharacter(int ch)
@@ -785,6 +801,7 @@ namespace
     bool RouteKey(CApp &app, SDLKey key, bool pressed, bool repeat, const char *source)
     {
         const bool active = AEIIHud::Editing();
+        const auto capturedKey = static_cast<SDLKey>(LowerEditorLetter(static_cast<int>(key)));
         if (key == SDLK_ESCAPE && escapeHeld)
         {
             if (!pressed) escapeHeld = false;
@@ -798,16 +815,16 @@ namespace
             Stop("Strg+Esc", false);
             return true;
         }
-        if (!active && !capturedKeys.count(key)) return false;
+        if (!active && !capturedKeys.count(capturedKey)) return false;
         if (!active && pressed && repeat) return true;
         if (!active && pressed)
         {
-            capturedKeys.erase(key);
+            capturedKeys.erase(capturedKey);
             return false;
         }
-        repeat = repeat || (pressed && capturedKeys.count(key));
-        if (pressed) capturedKeys.insert(key);
-        else capturedKeys.erase(key);
+        repeat = repeat || (pressed && capturedKeys.count(capturedKey));
+        if (pressed) capturedKeys.insert(capturedKey);
+        else capturedKeys.erase(capturedKey);
 
         if (key == SDLK_LSHIFT || key == SDLK_RSHIFT)
             app.shift_held = pressed || capturedKeys.count(SDLK_LSHIFT) || capturedKeys.count(SDLK_RSHIFT);
@@ -820,7 +837,7 @@ namespace
 
         if (ConsoleOpen())
         {
-            if (!repeat && (key == SDLK_ESCAPE || key == Settings::GetHotkey("console")))
+            if (!repeat && (key == SDLK_ESCAPE || IsConsoleKey(key)))
                 ConsoleTextEvent(CEvent::TEXT_CANCEL);
             else if (!repeat && (key == SDLK_RETURN || key == SDLK_KP_ENTER))
                 ConsoleTextEvent(CEvent::TEXT_CONFIRM);
@@ -867,23 +884,24 @@ bool AEIIHud::RouteEditorEvent(CApp &app, const InputEvent &event, const char *s
 
     if (event.type == INPUT_EVENT_MOUSE)
     {
-        const auto data = InputPayload<MouseInputEvent>(event);
-        if (std::isfinite(data.x) && std::isfinite(data.y) && std::abs(data.x) < 100000.f && std::abs(data.y) < 100000.f)
+        switch (event.detail)
         {
-            const int x = static_cast<int>(data.x), y = static_cast<int>(data.y);
-            switch (event.detail)
-            {
-            case INPUT_MOUSE_MOVE: RoutePointer(app, MouseAction::Move, x, y, source); break;
-            case INPUT_MOUSE_LMB_DOWN: RoutePointer(app, MouseAction::Press, x, y, source); break;
-            case INPUT_MOUSE_LMB_UP: RoutePointer(app, MouseAction::Release, x, y, source); break;
-            case INPUT_MOUSE_SCROLL_V: if (!ConsoleOpen() && data.scroll != 0.f) Scroll(data.scroll); break;
-            default: break;
-            }
+        case INPUT_MOUSE_MOVE:
+            // Let FTL translate the event into its native mouse callbacks.
+            return false;
+        case INPUT_MOUSE_LMB_DOWN:
+            RoutePointer(app, MouseAction::Press, editor.pointer, source);
+            break;
+        case INPUT_MOUSE_LMB_UP:
+            RoutePointer(app, MouseAction::Release, editor.pointer, source);
+            break;
+        case INPUT_MOUSE_SCROLL_V:
+        {
+            const float amount = InputPayload<MouseInputEvent>(event).scroll;
+            if (!ConsoleOpen() && std::isfinite(amount) && amount != 0.f) Scroll(amount);
+            break;
         }
-        else if (event.detail == INPUT_MOUSE_LMB_UP)
-        {
-            EndDrag();
-            pointerCapture.Release();
+        default: break; // Other mouse buttons stay blocked.
         }
         return true;
     }
@@ -916,11 +934,49 @@ bool AEIIHud::RouteEditorEvent(CApp &app, const InputEvent &event, const char *s
     return event.type == INPUT_EVENT_TOUCH || event.type == INPUT_EVENT_JOYSTICK;
 }
 
+bool AEIIHud::BeginEditorMouseMove(const InputEvent &event, const char *source)
+{
+    if (!Editing() || event.type != INPUT_EVENT_MOUSE || event.detail != INPUT_MOUSE_MOVE) return false;
+    mouseMoveDispatch.Begin();
+    if (mouseMoveDispatch.depth == 1)
+    {
+        forwardedMouseSource = source;
+        if (debugEditor)
+        {
+            // Diagnose the original bytes using the binding's declared type.
+            // These values never set the position of a cursor.
+            const auto payload = InputPayload<MouseInputEvent>(event);
+            diagnosticMouseX = payload.x;
+            diagnosticMouseY = payload.y;
+        }
+    }
+    return true;
+}
+
+void AEIIHud::FinishEditorMouseMove()
+{
+    const bool sampleNativeCursor = mouseMoveDispatch.End();
+    if (sampleNativeCursor && Editing())
+    {
+        auto app = G_->GetCApp();
+        auto mouse = G_->GetMouseControl();
+        if (app && app->gui == editor.gui && mouse)
+            RoutePointer(*app, MouseAction::Move, mouse->position, "MouseControl nach FTL-Dispatch");
+    }
+    if (!mouseMoveDispatch.depth) forwardedMouseSource = nullptr;
+}
+
 // Linux x86 exposes CEvent::OnEvent only. Its existing hook uses the same router.
 #if !defined(__linux__) || defined(__amd64__)
 HOOK_METHOD_PRIORITY(CApp, OnEvent, -100000, (const InputEvent *event) -> void)
 {
     if (event && AEIIHud::RouteEditorEvent(*this, *event, "CApp::OnEvent")) return;
+    if (event && AEIIHud::BeginEditorMouseMove(*event, "CApp::OnEvent"))
+    {
+        super(event);
+        AEIIHud::FinishEditorMouseMove();
+        return;
+    }
     super(event);
 }
 #endif
@@ -963,18 +1019,74 @@ HOOK_METHOD_PRIORITY(CApp, OnTextEvent, -100000, (CEvent::TextEvent event) -> vo
 
 HOOK_METHOD_PRIORITY(CApp, OnMouseMove, -100000, (int x, int y, int dx, int dy, bool left, bool right, bool middle) -> void)
 {
-    if (!RoutePointer(*this, MouseAction::Move, x, y, "CApp::OnMouseMove"))
-        super(x, y, dx, dy, left, right, middle);
+    if (!AEIIHud::Editing()) return super(x, y, dx, dy, left, right, middle);
+    const Point screen(x, y);
+    RoutePointer(*this, MouseAction::Move, ToHud(*this, x, y), "CApp::OnMouseMove", &screen);
 }
 
 HOOK_METHOD_PRIORITY(CApp, OnLButtonDown, -100000, (int x, int y) -> void)
 {
-    if (!RoutePointer(*this, MouseAction::Press, x, y, "CApp::OnLButtonDown")) super(x, y);
+    if (!AEIIHud::Editing())
+    {
+        pointerCapture.Release();
+        return super(x, y);
+    }
+    const Point screen(x, y);
+    RoutePointer(*this, MouseAction::Press, ToHud(*this, x, y), "CApp::OnLButtonDown", &screen);
 }
 
 HOOK_METHOD_PRIORITY(CApp, OnLButtonUp, -100000, (int x, int y) -> void)
 {
-    if (!RoutePointer(*this, MouseAction::Release, x, y, "CApp::OnLButtonUp")) super(x, y);
+    if (!AEIIHud::Editing())
+    {
+        if (!pointerCapture.Release()) super(x, y);
+        return;
+    }
+    const Point screen(x, y);
+    RoutePointer(*this, MouseAction::Release, ToHud(*this, x, y), "CApp::OnLButtonUp", &screen);
+}
+
+// Some native paths inline the CApp callback. CommandGui receives coordinates
+// after the native viewport conversion, so pass these through directly.
+HOOK_METHOD_PRIORITY(CommandGui, MouseMove, -100000, (int x, int y) -> void)
+{
+    if (auto app = G_->GetCApp())
+    {
+        if (editor.gui == this && app->gui == this)
+        {
+            RoutePointer(*app, MouseAction::Move, Point(x, y), "CommandGui::MouseMove");
+            return;
+        }
+    }
+    super(x, y);
+}
+
+HOOK_METHOD_PRIORITY(CommandGui, LButtonDown, -100000, (int x, int y, bool shift) -> void)
+{
+    if (auto app = G_->GetCApp())
+    {
+        if (editor.gui == this && app->gui == this)
+        {
+            app->shift_held = shift;
+            RoutePointer(*app, MouseAction::Press, Point(x, y), "CommandGui::LButtonDown");
+            return;
+        }
+    }
+    pointerCapture.Release();
+    super(x, y, shift);
+}
+
+HOOK_METHOD_PRIORITY(CommandGui, LButtonUp, -100000, (int x, int y, bool shift) -> void)
+{
+    if (auto app = G_->GetCApp())
+    {
+        if (editor.gui == this && app->gui == this)
+        {
+            RoutePointer(*app, MouseAction::Release, Point(x, y), "CommandGui::LButtonUp");
+            return;
+        }
+    }
+    if (!pointerCapture.Release()) super(x, y, shift);
 }
 
 HOOK_METHOD_PRIORITY(CApp, OnRButtonDown, -100000, (int x, int y) -> void)

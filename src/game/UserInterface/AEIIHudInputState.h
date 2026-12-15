@@ -7,6 +7,37 @@ namespace AEIIHud
         return static_cast<int>((screen - letterbox) * multiplier) - modifier;
     }
 
+    inline int LowerEditorLetter(int key)
+    {
+        return key >= 'A' && key <= 'Z' ? key + ('a' - 'A') : key;
+    }
+
+    // CApp::OnEvent can call CEvent::OnEvent for the same movement. Only one
+    // mouse callback or, failing that, the outer dispatch may deliver it.
+    struct MouseMoveDispatch
+    {
+        unsigned depth = 0;
+        bool delivered = false;
+
+        void Begin()
+        {
+            if (depth++ == 0) delivered = false;
+        }
+
+        bool Claim()
+        {
+            if (!depth) return true;
+            if (delivered) return false;
+            delivered = true;
+            return true;
+        }
+
+        bool End()
+        {
+            return --depth == 0 && !delivered;
+        }
+    };
+
     // Keep ownership of a press until its release, including a click that closes
     // the editor. Mouse movement flags are irrelevant to that ownership.
     struct PointerCapture
