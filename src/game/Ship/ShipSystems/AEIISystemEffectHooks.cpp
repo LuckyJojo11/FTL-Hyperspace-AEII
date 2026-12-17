@@ -57,7 +57,7 @@ HOOK_STATIC(HackingSystem, GetPulseTimer, (int level) -> int)
 HOOK_METHOD(HackingSystem, GetPulseTooltip, () -> std::string)
 {
     std::string description;
-    if (Description(SYS_HACKING, GetEffectivePower(), description)) return description;
+    if (AEIISystemEffects::Description(SYS_HACKING, GetEffectivePower(), description)) return description;
     return super();
 }
 #endif
