@@ -60,7 +60,9 @@ void SystemControl::RButtonUp(int mX, int mY, bool shiftHeld)
 {
     for (SystemBox* systemBox : sysBoxes)
     {
-        SB_EX(systemBox)->RButtonUp(mX, mY, shiftHeld);
+        const auto offset = systemBox && systemBox->pSystem && !systemBox->pSystem->bNeedsPower
+            ? AEIIHud::GetOffset("systems.subsystems") : AEIIHud::Offset{};
+        SB_EX(systemBox)->RButtonUp(mX - offset.x, mY - offset.y, shiftHeld);
     }
 }
 

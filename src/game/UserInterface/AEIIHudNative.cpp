@@ -1,4 +1,5 @@
 #include "AEIIHudLayout.h"
+#include <algorithm>
 
 namespace
 {
@@ -150,6 +151,19 @@ HOOK_METHOD(SystemControl, RButton, (int x, int y, bool shift) -> void)
 {
     const auto offset = AEIIHud::GetOffset("systems");
     super(x - offset.x, y - offset.y, shift);
+}
+
+HOOK_METHOD_PRIORITY(SystemBox, MouseMove, 1000, (int x, int y) -> void)
+{
+    const auto gui = FlightGui();
+    if (gui && pSystem && !pSystem->bNeedsPower &&
+        std::find(gui->sysControl.sysBoxes.begin(), gui->sysControl.sysBoxes.end(), this) != gui->sysControl.sysBoxes.end())
+    {
+        const auto offset = AEIIHud::GetOffset("systems.subsystems");
+        x -= offset.x;
+        y -= offset.y;
+    }
+    super(x, y);
 }
 
 HOOK_METHOD(DroneControl, OnRender, (bool front) -> void)

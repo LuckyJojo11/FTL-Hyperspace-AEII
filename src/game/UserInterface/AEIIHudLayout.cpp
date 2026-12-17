@@ -268,7 +268,7 @@ AEIIHud::Offset AEIIHud::GetOffset(const char *id)
 #if defined(__linux__) && !defined(__amd64__)
     // These input handlers are inlined in ELF32.
     const std::string element(id);
-    if (element == "systems" || element == "ship.status" || element == "resources") return {};
+    if (element == "systems" || element == "systems.subsystems" || element == "ship.status" || element == "resources") return {};
 #endif
     const auto found = active.positions.find(id);
     return found == active.positions.end() ? Offset{} : found->second;

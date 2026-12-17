@@ -853,9 +853,13 @@ HOOK_METHOD_PRIORITY(SystemControl, OnRender, 9999, (bool front) -> void)
             if (!box || !box->pSystem) continue;
             const int height = 50 + 8 * std::max(0, box->pSystem->powerState.second);
             const AEIIHud::Bounds bounds{position.x + box->location.x, position.y + box->location.y - height + 40, 42, height};
-            AEIIHud::Record("systems", bounds);
-            if (!box->pSystem->bNeedsPower)
-                AEIIHud::RecordSubsystem({bounds.x + offset.x, bounds.y + offset.y, bounds.w, bounds.h});
+            if (box->pSystem->bNeedsPower) AEIIHud::Record("systems", bounds);
+            else
+            {
+                const auto sub = AEIIHud::GetOffset("systems.subsystems");
+                AEIIHud::Record("systems.subsystems", {bounds.x + offset.x, bounds.y + offset.y, bounds.w, bounds.h});
+                AEIIHud::RecordSubsystem({bounds.x + offset.x + sub.x, bounds.y + offset.y + sub.y, bounds.w, bounds.h});
+            }
         }
     }
     const AEIIHud::RenderScope layout("systems");
@@ -865,6 +869,9 @@ HOOK_METHOD_PRIORITY(SystemControl, OnRender, 9999, (bool front) -> void)
     {
         RenderPowerBar();
 
+        // Render subsystem box and label together.
+        {
+        const AEIIHud::RenderScope subsystems("systems.subsystems");
         // Render subsystem box on which the label "SUBSYSTEMS" is drawn
         if (staticSubSystemPositioning)
         {
@@ -924,11 +931,20 @@ HOOK_METHOD_PRIORITY(SystemControl, OnRender, 9999, (bool front) -> void)
         CSurface::GL_SetColor(COLOR_BUTTON_TEXT);
         freetype::easy_printCenter(62, sub_spacing * 1.5 + 87 + subSystemPosition.x, subSystemPosition.y + 47, subSystemLabel);
         CSurface::GL_SetColor(COLOR_WHITE);
+        }
     }
 
     for (SystemBox* systemBox : sysBoxes)
     {
-        if (front == systemBox->tapped) systemBox->OnRender(false);
+        if (front == systemBox->tapped)
+        {
+            if (systemBox->pSystem && !systemBox->pSystem->bNeedsPower)
+            {
+                const AEIIHud::RenderScope subsystem("systems.subsystems");
+                systemBox->OnRender(false);
+            }
+            else systemBox->OnRender(false);
+        }
     }
     CSurface::GL_PopMatrix();
 }

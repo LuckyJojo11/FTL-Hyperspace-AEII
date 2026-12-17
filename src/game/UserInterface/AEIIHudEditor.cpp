@@ -26,6 +26,7 @@ namespace
         {"crew", "Crew, Seiten und Stationsbuttons"},
 #if !defined(__linux__) || defined(__amd64__)
         {"systems", "Wire UI mit Waffen und Drohnen"},
+        {"systems.subsystems", "Subsysteme"},
 #endif
         {"buttons.jump", "Sprung"},
         {"buttons.ship", "Schiff"},
@@ -128,6 +129,7 @@ namespace
     {
         for (const auto &element : elements)
             if (element.id == id) return element.label;
+        if (id.find("buttons.event.") == 0) return "Event-Button";
         return "";
     }
 
@@ -231,6 +233,8 @@ namespace
         for (const auto &id : editor.selected)
         {
             // Moving a parent already moves these children.
+            if (id == "systems.subsystems" && editor.selected.count("systems")) continue;
+            if (id.find("buttons.event.") == 0 && editor.selected.count("buttons.events")) continue;
             if ((id == "resources" || id == "warnings.intruder" || id == "warnings.oxygen" || id == "warnings.hull")
                 && editor.selected.count("ship.status")) continue;
             const auto found = initial.positions.find(id);

@@ -7,6 +7,20 @@
 
 EventButtonManager* EventButtonManager::instance = new EventButtonManager();
 
+namespace
+{
+    std::string LayoutButtonId(const EventButton &button)
+    {
+        int occurrence = 0;
+        for (const EventButton &other : EventButtonManager::instance->buttons)
+        {
+            if (&other == &button) break;
+            if (other.def == button.def) ++occurrence;
+        }
+        return "buttons.event." + std::to_string(button.def->idx) + "." + std::to_string(occurrence);
+    }
+}
+
 EventButtonDefinition* EventButtonManager::ParseEventButton(rapidxml::xml_node<char> *node)
 {
     EventButtonDefinition* def;
@@ -370,12 +384,18 @@ HOOK_METHOD(FTLButton, OnRender, () -> void)
     {
         if (!button.button->bActive && button.def->hideInactive) continue;
         const auto bounds = button.button->hitbox;
+        const auto id = LayoutButtonId(button);
         if (button.button->position.x >= 1000 && button.button->position.y >= 580)
         {
             const AEIIHud::RenderScope scope("buttons.events", {bounds.x, bounds.y, bounds.w, bounds.h});
+            const AEIIHud::RenderScope item(id.c_str(), {bounds.x, bounds.y, bounds.w, bounds.h});
             button.button->OnRender();
         }
-        else button.button->OnRender();
+        else
+        {
+            const AEIIHud::RenderScope item(id.c_str(), {bounds.x, bounds.y, bounds.w, bounds.h});
+            button.button->OnRender();
+        }
     }
 }
 
@@ -389,7 +409,8 @@ HOOK_METHOD(FTLButton, MouseMove, (int mX, int mY, bool silent) -> void)
         const auto pos = button.button->position;
         const auto offset = pos.x >= 1000 && pos.y >= 580
             ? AEIIHud::GetOffset("buttons.events") : AEIIHud::Offset{};
-        button.button->MouseMove(mX - offset.x, mY - offset.y, silent);
+        const auto item = AEIIHud::GetOffset(LayoutButtonId(button).c_str());
+        button.button->MouseMove(mX - offset.x - item.x, mY - offset.y - item.y, silent);
         if (button.button->bHover)
         {
             G_->GetWorld()->commandGui->shipStatus.currentHover = -1;
