@@ -1,7 +1,28 @@
 #pragma once
 
+#include <string>
+
 namespace AEIIHud
 {
+    struct NumericInput
+    {
+        std::string text;
+        std::size_t cursor = 0;
+        void Reset(const std::string &value) { text = value; cursor = text.size(); }
+        void Insert(char c)
+        {
+            if ((c >= '0' && c <= '9') || c == '-')
+            {
+                if (text.size() >= 16) return;
+                text.insert(cursor++, 1, c);
+            }
+        }
+        void Backspace() { if (cursor) text.erase(--cursor, 1); }
+        void Delete() { if (cursor < text.size()) text.erase(cursor, 1); }
+        void Clear() { text.clear(); cursor = 0; }
+        void Left() { if (cursor) --cursor; }
+        void Right() { if (cursor < text.size()) ++cursor; }
+    };
     inline int HudCoordinate(int screen, int letterbox, float multiplier, int modifier)
     {
         return static_cast<int>((screen - letterbox) * multiplier) - modifier;

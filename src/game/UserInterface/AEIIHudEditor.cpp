@@ -26,6 +26,7 @@ namespace
         {"crew", "Crew, Seiten und Stationsbuttons"},
 #if !defined(__linux__) || defined(__amd64__)
         {"systems", "Systeme, Reaktor und Leitungen"},
+        {"systems.drones", "Drohnensteuerung"},
 #endif
         {"buttons.jump", "Sprung"},
         {"buttons.ship", "Schiff"},
@@ -67,6 +68,7 @@ namespace
         int elementScroll = 0;
     } editor;
     std::unique_ptr<TextInput> fieldInput;
+    NumericInput numericInput;
     PointerCapture pointerCapture;
     MouseMoveDispatch mouseMoveDispatch;
     const char *forwardedMouseSource = nullptr;
@@ -230,6 +232,7 @@ namespace
         for (const auto &id : editor.selected)
         {
             // Moving a parent already moves these children.
+            if (id == "systems.drones" && editor.selected.count("systems")) continue;
             if ((id == "resources" || id == "warnings.intruder" || id == "warnings.oxygen" || id == "warnings.hull")
                 && editor.selected.count("ship.status")) continue;
             const auto found = initial.positions.find(id);
@@ -278,6 +281,7 @@ namespace
         fieldInput->Start();
         editor.field = field;
         editor.input = value;
+        numericInput.Reset(value);
     }
 
     void AcceptField()
@@ -831,10 +835,17 @@ namespace
         else if (editor.field != Field::None && fieldInput)
         {
             if (debugEditor) hs_log_file("[AEII HUD input] Text field character U+%04X\n", ch);
-            if (editor.field == Field::Filename || (ch >= '0' && ch <= '9') || ch == '-')
+            if (editor.field == Field::Filename)
             {
                 fieldInput->OnTextInput(ch);
                 editor.input = fieldInput->GetText();
+            }
+            else if ((ch >= '0' && ch <= '9') || ch == '-')
+            {
+                numericInput.Insert(static_cast<char>(ch));
+                editor.input = numericInput.text;
+                fieldInput->SetText(editor.input);
+                fieldInput->pos = static_cast<int>(numericInput.cursor);
             }
         }
     }
@@ -846,6 +857,24 @@ namespace
             if (editor.field == Field::None || !fieldInput) return;
             if (event == CEvent::TEXT_CONFIRM) { AcceptField(); return; }
             if (event == CEvent::TEXT_CANCEL) { editor.field = Field::None; fieldInput->Stop(); return; }
+            if (editor.field != Field::Filename)
+            {
+                switch (event)
+                {
+                case CEvent::TEXT_CLEAR: numericInput.Clear(); break;
+                case CEvent::TEXT_BACKSPACE: numericInput.Backspace(); break;
+                case CEvent::TEXT_DELETE: numericInput.Delete(); break;
+                case CEvent::TEXT_LEFT: numericInput.Left(); break;
+                case CEvent::TEXT_RIGHT: numericInput.Right(); break;
+                case CEvent::TEXT_HOME: numericInput.cursor = 0; break;
+                case CEvent::TEXT_END: numericInput.cursor = numericInput.text.size(); break;
+                default: return;
+                }
+                editor.input = numericInput.text;
+                fieldInput->SetText(editor.input);
+                fieldInput->pos = static_cast<int>(numericInput.cursor);
+                return;
+            }
             fieldInput->OnTextEvent(event);
             editor.input = fieldInput->GetText();
             return;
@@ -977,7 +1006,7 @@ bool AEIIHud::RouteEditorEvent(CApp &app, const InputEvent &event, const char *s
             break;
         case INPUT_TEXT_CANCELLED:
             if (ConsoleOpen()) ConsoleTextEvent(CEvent::TEXT_CANCEL);
-            else editor.field = Field::None;
+            else if (editor.field == Field::Filename) ConsoleTextEvent(CEvent::TEXT_CANCEL);
             break;
         case INPUT_TEXT_CLEAR: ConsoleTextEvent(CEvent::TEXT_CLEAR); break;
         case INPUT_TEXT_BACKSPACE: ConsoleTextEvent(CEvent::TEXT_BACKSPACE); break;

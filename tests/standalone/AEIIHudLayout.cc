@@ -16,6 +16,19 @@ int main()
     assert(LowerEditorLetter('Z') == 'z' && LowerEditorLetter('Y') == 'y');
     assert(LowerEditorLetter('y') == 'y' && LowerEditorLetter('7') == '7');
 
+    NumericInput input;
+    input.Reset("42");
+    input.Backspace(); input.Backspace();
+    assert(input.text.empty());
+    input.Insert('0');
+    assert(input.text == "0" && input.cursor == 1);
+    input.Clear(); input.Insert('-'); input.Insert('1'); input.Insert('2');
+    assert(input.text == "-12");
+    input.Left(); input.Delete(); input.Insert('0');
+    assert(input.text == "-10");
+    input.Clear(); input.Backspace(); input.Delete();
+    assert(input.text.empty() && input.cursor == 0);
+
     MouseMoveDispatch movement;
     movement.Begin(); // CApp forwards to CEvent, which forwards to CommandGui.
     movement.Begin();
@@ -104,6 +117,9 @@ int main()
     assert(twelve.VisibleSlots(36, 25) == 36 && twelve.VisibleSlots(25, 25) == 25);
     assert(twelve.VisibleSlots(0, 0) == 0 && twelve.VisibleSlots(10, 12) == 10);
     int number = 0;
+    assert(ParseOffset("0", number) && number == 0);
+    assert(ParseOffset("-0", number) && number == 0);
+    assert(!ParseOffset("", number) && !ParseOffset("-", number));
     assert(ParseOffset("-1279", number) && number == -1279);
     for (auto bad : {"-1280", "99999999999", "2.0", "NaN", "1x"})
         assert(!ParseOffset(bad, number));

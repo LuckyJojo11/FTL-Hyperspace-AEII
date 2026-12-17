@@ -60,9 +60,13 @@ namespace
     {
         const auto gui = FlightGui();
         if (!gui) return {};
-        if (control == &gui->combatControl.droneControl
-            || (handleWeapons && control == &gui->combatControl.weapControl))
-            return GetOffset("systems");
+        if (control == &gui->combatControl.droneControl)
+        {
+            const auto group = GetOffset("systems");
+            const auto item = GetOffset("systems.drones");
+            return {group.x + item.x, group.y + item.y};
+        }
+        if (handleWeapons && control == &gui->combatControl.weapControl) return GetOffset("systems");
         return {};
     }
 #endif
@@ -155,6 +159,8 @@ HOOK_METHOD(SystemControl, RButton, (int x, int y, bool shift) -> void)
 HOOK_METHOD(DroneControl, OnRender, (bool front) -> void)
 {
     const AEIIHud::RenderScope scope("systems",
+        {location.x, location.y, static_cast<int>(boxes.size()) * 97, 90});
+    const AEIIHud::RenderScope drones("systems.drones",
         {location.x, location.y, static_cast<int>(boxes.size()) * 97, 90});
     super(front);
 }
